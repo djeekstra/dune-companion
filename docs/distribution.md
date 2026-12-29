@@ -1,44 +1,44 @@
-# Distributing test builds
+# Releasing
 
-Builds go to testers through **Firebase App Distribution**. The app includes no Firebase SDK,
-only the uploaded APK.
+Releases are signed APKs on this repository's GitHub Releases page. Pushing a version tag starts
+`.github/workflows/build.yml`, which tests, builds, signs and publishes it after the owner approves.
 
-One-time setup:
+The newest APK is always at
+`https://github.com/djeekstra/dune-companion/releases/latest/download/dune-companion.apk`.
 
-1. Create the release key and keep it backed up somewhere safe. If it is lost, testers must
-   uninstall to update, which deletes their game history.
+## For each release
+
+1. Raise `versionCode` and set `versionName` in `build.gradle.kts`. Phones refuse an update whose
+   code is lower.
+2. Rewrite `distribution/release-notes.txt`. It becomes the text of the release.
+3. Merge to `main`, then tag that commit with the version and push the tag:
 
    ```sh
-   keytool -genkeypair -v -keystore ~/keys/dune-companion.jks -alias dune-companion \
-     -keyalg RSA -keysize 4096 -validity 10000
+   git tag v0.3 && git push origin v0.3
    ```
 
-2. Create `keystore.properties` next to `build.gradle.kts`. It is gitignored.
+4. Approve the run under **Actions**. It stops without publishing if the tests fail, the tag does
+   not match `versionName`, the tag is not on `main`, or the APK is not signed with the release key.
 
-   ```properties
-   storeFile=/home/you/keys/dune-companion.jks
-   storePassword=...
-   keyAlias=dune-companion
-   keyPassword=...
-   ```
+Do not mark a release as a pre-release: GitHub's "latest" link skips those.
 
-   Without this file, release builds are signed with the debug key. That is fine for local
-   testing but must not be sent to testers.
-3. In the [Firebase console](https://console.firebase.google.com), create a project and add an
-   Android app with the package `io.github.deepakgsingh.dunecompanion`. Note its App ID
-   (`1:…:android:…`). Under App Distribution, create a tester group `trial` and add emails.
-4. Install the Firebase CLI and run `firebase login`.
+## Signing key
 
-For each release:
+Android only updates an app with a build signed by the same key. **If the key is lost, everyone
+must uninstall to update, which deletes their game history.** Keep a copy offline, with its password.
 
-```sh
-# bump versionCode (and versionName) in build.gradle.kts first — updates need a higher code
-./gradlew testDebugUnitTest assembleRelease
-apksigner verify --print-certs build/outputs/apk/release/dune-companion-release.apk   # release cert, not "Android Debug"
-firebase appdistribution:distribute build/outputs/apk/release/dune-companion-release.apk \
-  --app 1:458857310035:android:2c87d4d1498bc67818e3a6 --project dune-companion-trial --groups trial --release-notes-file distribution/release-notes.txt
+To build signed APKs locally, create `keystore.properties` next to `build.gradle.kts` (gitignored):
+
+```properties
+storeFile=/home/you/keys/dune-companion.jks
+storePassword=...
+keyAlias=dune-companion
+keyPassword=...
 ```
 
-Testers get an email, accept it, and install through the App Tester app. That app also tells
-them about updates. `distribution/release-notes.txt` holds the first-run steps, because the
-in-app guide can only be reached once the panel is connected.
+Without it, release builds are signed with the debug key. Those are for local testing only.
+`-PrequireReleaseKey` makes the build fail instead, as published builds do.
+
+GitHub holds its own copy as two secrets in the `release` environment, which only version tags can
+use and only after approval: `KEYSTORE_BASE64` (the key file) and `KEYSTORE_PROPERTIES` (the file
+above without its `storeFile` line).

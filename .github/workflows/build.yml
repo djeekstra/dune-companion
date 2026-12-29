@@ -1,0 +1,84 @@
+name: Build
+
+# Every push is tested. A version tag (v0.3) is also built, signed and published, once the
+# owner approves it: the signing key is only readable from the "release" environment.
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # Pinned to commits, since a moved tag here would be someone else's code next to the key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./gradlew testDebugUnitTest assembleRelease --console=plain
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      # The certificate every installed copy was signed with. Not a secret. An APK signed with
+      # any other could not update them.
+      CERT_SHA256: e29821b441a27a67ec65abaeee1dcd58f1712166a37bbc16e5d015e817624b90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check the version
+        run: |
+          code() { git show "$1:build.gradle.kts" | sed -n 's/^ *versionCode = //p'; }
+          name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' build.gradle.kts)
+          [ "$TAG" = "v$name" ] || { echo "::error::tag $TAG does not match versionName $name"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$TAG is not on main"; exit 1; }
+          previous=$(git tag --list 'v*' --sort=-creatordate | grep -vxF "$TAG" | head -1 || true)
+          if [ -n "$previous" ] && [ "$(code HEAD)" -le "$(code "$previous")" ]; then
+            echo "::error::versionCode must be higher than in $previous, or phones refuse the update"; exit 1
+          fi
+      - name: Build with the release key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PROPERTIES: ${{ secrets.KEYSTORE_PROPERTIES }}
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks" keystore.properties' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\n%s\n' "$RUNNER_TEMP/release.jks" "$KEYSTORE_PROPERTIES" > keystore.properties
+          ./gradlew assembleRelease -PrequireReleaseKey --no-daemon --console=plain
+      - name: Check the signature
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          mkdir out && cp build/outputs/apk/release/dune-companion-release.apk out/dune-companion.apk
+          "$apksigner" verify --print-certs out/dune-companion.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERT_SHA256" certs.txt || { echo "::error::not signed with the release key"; exit 1; }
+          (cd out && sha256sum dune-companion.apk > dune-companion.apk.sha256)
+      # Not marked as a pre-release: GitHub's "latest" link and API skip those.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" out/dune-companion.apk out/dune-companion.apk.sha256 \
+            --verify-tag --latest --title "Dune Companion ${TAG#v} (beta)" \
+            --notes-file distribution/release-notes.txt

@@ -16,6 +16,10 @@ android {
     val keystoreProperties = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { file ->
         Properties().apply { file.inputStream().use(::load) }
     }
+    // Set for published builds, so a missing key stops them instead of falling back.
+    if (providers.gradleProperty("requireReleaseKey").isPresent && keystoreProperties == null) {
+        throw GradleException("keystore.properties is missing: this build must use the release key")
+    }
     signingConfigs {
         if (keystoreProperties != null) {
             create("release") {
@@ -31,8 +35,8 @@ android {
         applicationId = "io.github.deepakgsingh.dunecompanion"
         minSdk = 29
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2"
+        versionCode = 3
+        versionName = "0.3"
     }
 
     buildTypes {

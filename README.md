@@ -71,7 +71,7 @@ and reveal turns, and victory-point checkpoints. These stats stay on the phone a
 ## Build and install
 
 Requires JDK 17 and the Android SDK (API 34). The app runs on Android 10 or later.
-See [test-build distribution](docs/distribution.md) for signing and Firebase setup.
+See [distribution](docs/distribution.md) for signing and releases.
 
 ```sh
 ./gradlew testDebugUnitTest          # rules, gesture and speech tests

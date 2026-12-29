@@ -131,4 +131,4 @@ Thresholds live in `Config.kt`.
 
 ## Licence
 
-Not chosen yet. Until one is added, all rights are reserved.
+Open source under the [MIT License](LICENSE).

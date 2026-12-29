@@ -24,8 +24,12 @@ import io.github.deepakgsingh.dunecompanion.duneGameStats
 import io.github.deepakgsingh.dunecompanion.duneGameSummaries
 import io.github.deepakgsingh.dunecompanion.duneHistoryJson
 import io.github.deepakgsingh.dunecompanion.dunePhaseCueFilename
-import io.github.deepakgsingh.dunecompanion.duneTurnRestoredClips
-import io.github.deepakgsingh.dunecompanion.duneWinnerCueFilename
+import io.github.deepakgsingh.dunecompanion.DuneTeam
+import io.github.deepakgsingh.dunecompanion.duneRoundRestoredClips
+import io.github.deepakgsingh.dunecompanion.duneWinnerClip
+import io.github.deepakgsingh.dunecompanion.extraDuneAgent
+import io.github.deepakgsingh.dunecompanion.renameDunePlayers
+import io.github.deepakgsingh.dunecompanion.teamOf
 import io.github.deepakgsingh.dunecompanion.endDuneAgentTurn
 import io.github.deepakgsingh.dunecompanion.endDuneRound
 import io.github.deepakgsingh.dunecompanion.endDuneSession
@@ -34,10 +38,8 @@ import io.github.deepakgsingh.dunecompanion.recordDuneScoreCheckpoint
 import io.github.deepakgsingh.dunecompanion.startDuneSession
 import io.github.deepakgsingh.dunecompanion.toggleDuneHighCouncil
 import io.github.deepakgsingh.dunecompanion.toggleDuneMentat
-import io.github.deepakgsingh.dunecompanion.toggleDunePause
 import io.github.deepakgsingh.dunecompanion.toggleDuneThirdAgent
 import io.github.deepakgsingh.dunecompanion.undoDuneRound
-import io.github.deepakgsingh.dunecompanion.undoDuneTurn
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
@@ -83,9 +85,12 @@ class PanelServer(
             "/", "/dune" -> newFixedLengthResponse(Response.Status.OK, "text/html", panelHtml)
             "/dune/state" -> json(duneJson(Steward.dune.value))
             "/dune/start" -> startDune(session, now)
-            "/dune/agent-done" -> applyDuneAction(playCue = false, turnEndCue = DUNE_TURN_END_CUE) {
-                endDuneAgentTurn(it, now)
-            }
+            // In 3v3 the panel asks the same question the display does. In a standard game it is
+            // the host's override and just ends the turn.
+            "/dune/agent-done" -> if (Steward.dune.value.teams) panelResult(endOrConfirmAgentTurn(now))
+            else applyDuneAction(playCue = false, turnEndCue = DUNE_TURN_END_CUE) { endDuneAgentTurn(it, now) }
+            "/dune/agent-confirm" -> confirmAgent(session, now)
+            "/dune/names" -> applyDuneAction(playCue = false) { renameDunePlayers(it, seatNames(session, it.playerColors)) }
             "/dune/reveal-done" -> applyDuneAction(turnEndCue = DUNE_REVEAL_END_CUE) {
                 finishDuneRevealTurn(it, now)
             }
@@ -96,16 +101,13 @@ class PanelServer(
             "/dune/phase-next" -> applyDuneAction { advanceDunePhase(it, now) }
             "/dune/next" -> applyDuneAction { advanceDuneSession(it, now) }
             "/dune/end-round" -> applyDuneAction { endDuneRound(it, now) }
-            "/dune/pause" -> pauseDune(now)
-            "/dune/undo" -> applyDuneAction(playCue = false) { undoDuneRound(it) }
-            "/dune/undo-turn" -> applyDuneAction(
-                playCue = false,
-                cues = { previous -> previous.turnUndo?.let { duneTurnRestoredClips(previous, it.player) }.orEmpty() },
-            ) { undoDuneTurn(it) }
+            "/dune/pause" -> panelResult(toggleTurnTimer(now))
+            "/dune/undo" -> applyDuneAction(playCue = false, cues = { duneRoundRestoredClips(it) }) { undoDuneRound(it) }
+            "/dune/undo-turn" -> panelResult(undoLastTurn())
             "/dune/end-game" -> withDuneLock {
                 // The service archives a won game as it saves, but a reset landing between two
                 // saves would skip it; archiving here too costs nothing, it is once per game.
-                Steward.dune.value.takeIf { it.winner != null }?.let { historyStore.appendIfNew(duneHistoryJson(it)) }
+                Steward.dune.value.takeIf { it.hasWinner }?.let { historyStore.appendIfNew(duneHistoryJson(it)) }
                 Steward.postDune(DuneSession())
                 ok()
             }
@@ -159,14 +161,7 @@ class PanelServer(
         if (colors.size != requested.size) return error("unknown player color")
         val first = DunePlayerColor.fromWireName(session.parms["first"])
             ?: return error("unknown first-player color")
-        // Two params per seat: a name is free text, so no separator inside one is safe.
-        val names = colors.mapIndexedNotNull { index, color ->
-            listOfNotNull(session.parms["name$index"], session.parms["name${index}b"])
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .takeIf { it.isNotEmpty() }
-                ?.let { color to it }
-        }.toMap()
+        val names = seatNames(session, colors)
         val statsDeviceId = if (session.parms["shareStats"] == "true") {
             if (session.headers["x-dune-panel"] != "1") return error("Start sharing from the panel")
             dubblegConnection.credential()?.deviceId ?: return error("Connect DubbleG before enabling stats sharing")
@@ -177,17 +172,23 @@ class PanelServer(
         }
     }
 
-    private fun pauseDune(nowMs: Long): Response = withDuneLock {
-        when (val result = toggleDunePause(Steward.dune.value, nowMs)) {
-            is DuneActionResult.Error -> error(result.message)
-            is DuneActionResult.Success -> {
-                Steward.postDune(result.session)
-                val cue = if (result.session.paused) "dune_timer_paused" else "dune_game_resumed"
-                Steward.emitAudioClips(listOf(ClipSpec(cue, boostMillibels = 600)))
-                json(duneJson(result.session))
-            }
+    // Two params per seat: a name is free text, so no separator inside one is safe.
+    private fun seatNames(session: IHTTPSession, colors: List<DunePlayerColor>): Map<DunePlayerColor, List<String>> =
+        colors.withIndex().associate { (index, color) ->
+            color to listOfNotNull(session.parms["name$index"], session.parms["name${index}b"])
         }
+
+    private fun confirmAgent(session: IHTTPSession, nowMs: Long): Response {
+        val choice = DuneAgentChoice.fromWireName(session.parms["choice"]) ?: return error("unknown choice")
+        // The panel says which turn it was looking at, so a late tap cannot answer for another.
+        val request = Steward.agentConfirmation.value
+            ?.takeIf { it.turnStartedAtMs.toString() == session.parms["turn"] }
+            ?: return error("the turn has already moved on")
+        return panelResult(resolveAgentConfirmation(request, choice, nowMs))
     }
+
+    private fun panelResult(result: DuneActionResult?): Response =
+        if (result is DuneActionResult.Error) error(result.message) else json(duneJson(Steward.dune.value))
 
     // Swordmaster, Mentat and High Council all cue only on acquisition — releasing is a
     // correction, not a game event.
@@ -213,8 +214,8 @@ class PanelServer(
             val points = dune.playerColors.mapNotNull { color ->
                 session.parms["vp_${color.wireName}"]?.toIntOrNull()?.let { color to it }
             }.toMap()
-            val final = session.parms["final"] == "true" || dune.round >= 10
-            recordDuneScoreCheckpoint(dune, points, nowMs, final, winner)
+            val final = session.parms["final"] == "true"
+            recordDuneScoreCheckpoint(dune, points, nowMs, final, winner, DuneTeam.fromWireName(session.parms["tie"]))
         }
     }
 
@@ -238,7 +239,7 @@ class PanelServer(
         val dune = Steward.dune.value
         if (!dune.active) return error("no active game")
         val clips = when {
-            dune.winner != null -> listOf(ClipSpec(duneWinnerCueFilename(dune.winner), DUNE_CUE_BOOST))
+            dune.hasWinner -> listOfNotNull(duneWinnerClip(dune))
             dune.phase == DunePhase.TURNS -> duneConflictClips(dune)
             else -> listOfNotNull(
                 dunePhaseCueFilename(dune.phase)?.let { ClipSpec(it, DUNE_CUE_BOOST) },
@@ -272,6 +273,20 @@ class PanelServer(
         .put("testMode", false)
         .put("shareStats", dune.statsDeviceId != null)
         .put("active", dune.active)
+        .put("teams", dune.teams)
+        .put("teamOf", JSONObject().apply {
+            dune.playerColors.forEach { color -> dune.teamOf(color)?.let { put(color.wireName, it.wireName) } }
+        })
+        .put("seatNames", JSONObject().apply {
+            dune.playerColors.forEach { put(it.wireName, JSONArray(dune.playerNames[it].orEmpty())) }
+        })
+        .put("agentConfirmation", Steward.agentConfirmation.value?.takeIf { it == extraDuneAgent(dune) }?.let {
+            JSONObject()
+                .put("player", it.player.wireName)
+                .put("ordinal", it.ordinal)
+                .put("turn", it.turnStartedAtMs.toString())
+                .put("canConfirmSwordmaster", it.canConfirmSwordmaster)
+        } ?: JSONObject.NULL)
         .put("round", dune.round)
         .put("conflict", dune.conflictTier.number)
         .put("phase", dune.phase.wireName)
@@ -288,6 +303,10 @@ class PanelServer(
         .put("turnOrder", JSONArray(dune.playerColors.map { it.wireName }))
         .put("highCouncilPlayers", JSONArray(dune.highCouncilPlayers.map { it.wireName }))
         .put("checkpointRequired", dune.checkpointRequired)
+        .put("checkpointDue", dune.checkpointDue)
+        .put("checkpointRounds", JSONArray(dune.scoreCheckpointRounds))
+        .put("endgame", dune.endgame)
+        .put("latestPoints", JSONObject().apply { dune.latestPoints.forEach { (color, points) -> put(color.wireName, points) } })
         .put("scoreCheckpoints", JSONArray(dune.scoreCheckpoints.map { checkpoint -> JSONObject()
             .put("conflict", checkpoint.conflict)
             .put("capturedAtMs", checkpoint.capturedAtMs)
@@ -303,8 +322,8 @@ class PanelServer(
         .put("paused", dune.paused)
         .put("pausedAtMs", dune.pausedAtMs ?: 0L)
         .put("phaseStartedAtMs", dune.phaseStartedAtMs)
-        .put("winner", dune.winner?.wireName ?: "")
-        .put("undoAvailable", dune.undoAvailable)
+        .put("winner", dune.winner?.wireName ?: dune.winningTeam?.wireName ?: "")
+        .put("undoAvailable", dune.roundUndoAvailable)
         .put("turnUndoPlayer", dune.turnUndo?.player?.wireName.orEmpty())
         .put("roundStartedAtMs", dune.roundStartedAtMs)
         .put("gameElapsedMs", duneGameElapsedMs(dune, System.currentTimeMillis()))

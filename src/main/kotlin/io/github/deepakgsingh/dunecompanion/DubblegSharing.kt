@@ -20,7 +20,7 @@ fun dubblegUploadBody(record: JSONObject, deviceId: String): JSONObject {
     return JSONObject().apply {
         keys.filter { record.has(it) }.forEach { put(it, record.get(it)) }
         put("session_id", "casual-$deviceId-$started")
-        put("game_name", "Dune Imperium")
+        put("game_name", if (isDuneTeamRecord(record)) DUNE_TEAM_GAME_NAME else "Dune Imperium")
         put("status", "finished")
         put("finished", true)
         put("test_mode", false)

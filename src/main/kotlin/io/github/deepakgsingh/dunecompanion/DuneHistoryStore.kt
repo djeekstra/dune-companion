@@ -36,6 +36,8 @@ class DuneHistoryStore(private val file: File) {
         }
         if (kept.length() == games.length()) return false
         write(kept)
+        // A game deleted on purpose must not come back from the spare copy.
+        file.copyTo(previous, overwrite = true)
         true
     }
 
@@ -46,20 +48,28 @@ class DuneHistoryStore(private val file: File) {
 
     fun find(sessionId: String): JSONObject? = records().firstOrNull { it.optString("session_id") == sessionId }
 
+    private val previous get() = File(file.parentFile, "${file.name}.bak")
+
     private fun write(games: JSONArray) {
         val updated = JSONObject().put("games", games)
         val temporary = File(file.parentFile, ".${file.name}.tmp")
         temporary.writeText(updated.toString(2), Charsets.UTF_8)
+        if (file.exists()) {
+            // Keep the last good copy. One that cannot be read is set aside, never overwritten.
+            if (parse(file) != null) file.copyTo(previous, overwrite = true)
+            else file.copyTo(File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}"))
+        }
         if (!temporary.renameTo(file)) {
             temporary.delete()
             error("could not atomically replace ${file.name}")
         }
     }
 
-    private fun readGames(): JSONArray = runCatching {
-        if (!file.exists()) JSONArray()
-        else JSONObject(file.readText(Charsets.UTF_8)).optJSONArray("games") ?: JSONArray()
-    }.getOrDefault(JSONArray())
+    private fun parse(source: File): JSONArray? =
+        runCatching { JSONObject(source.readText(Charsets.UTF_8)).getJSONArray("games") }.getOrNull()
+
+    /** An unreadable history falls back to the copy before it, so the next game cannot replace them all. */
+    private fun readGames(): JSONArray = parse(file) ?: parse(previous) ?: JSONArray()
 
     companion object {
         // One lock for every instance: the service and the panel each hold a store on the same
@@ -87,21 +97,24 @@ fun duneHistoryJson(session: DuneSession, nowMs: Long = System.currentTimeMillis
             .put("pause_excluded_duration_ms", record.durationMs)
             .put("completed", true)
     })
-    val finished = session.winner != null
+    val finished = session.hasWinner
     return JSONObject()
         .put("schema_version", 1)
         .put("session_id", duneHistorySessionId(session))
         .apply { session.statsDeviceId?.let { put("share_device_id", it) } }
         .put("game_type", "dune-imperium")
+        .apply { if (session.teams) put("game_name", DUNE_TEAM_GAME_NAME) }
         .put("status", if (finished) "finished" else "in-progress")
         .put("finished", finished)
         .put("started_at_ms", session.liveSessionStartedAtMs)
         .put("ended_at_ms", session.endedAtMs ?: 0L)
         .put("players", JSONArray(session.playerColors.map { color ->
             JSONObject().put("seat", color.wireName).put("name", session.seatName(color) ?: color.displayName)
+                .apply { session.teamOf(color)?.let { put("team", it.wireName) } }
         }))
-        .put("winner", session.winner?.wireName ?: "")
-        .put("winner_name", session.winner?.let { session.seatName(it) ?: it.displayName } ?: "")
+        .put("winner", session.winner?.wireName ?: session.winningTeam?.wireName ?: "")
+        .put("winner_name", session.winner?.let { session.seatName(it) ?: it.displayName }
+            ?: session.winningTeam?.displayName?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "")
         .put("rounds", session.round)
         .put("elapsed_game_ms", duneGameElapsedMs(session, session.endedAtMs ?: nowMs))
         .put("score_checkpoints", JSONArray(session.scoreCheckpoints.map { checkpoint ->
@@ -112,7 +125,8 @@ fun duneHistoryJson(session: DuneSession, nowMs: Long = System.currentTimeMillis
                     checkpoint.victoryPoints.forEach { (color, points) -> put(color.wireName, points) }
                 })
                 .put("final", checkpoint.final)
-                .put("winner", checkpoint.winner?.wireName ?: "")
+                .put("winner", checkpoint.winner?.wireName
+                    ?: session.winningTeam?.wireName?.takeIf { checkpoint.final } ?: "")
         }))
         .put("turns", turns)
 }

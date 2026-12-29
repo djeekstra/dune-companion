@@ -10,7 +10,8 @@ f = lambda size, b=False: ImageFont.truetype(bold if b else font, size)
 frames = []
 scenes = [
     ('DOUBLE TAP OR SPIN', 'End your agent turn', '2 taps, or one full turn flat on the table', 48),
-    ('TRIPLE TAP OR SHAKE', 'Reveal or resolve combat', '3 taps, or shake the phone in hand', 48),
+    ('TRIPLE TAP OR SHAKE', 'Reveal, combat, next round', '3 taps, or shake the phone in hand', 48),
+    ('HOLD TO ANSWER', 'No agents left? Say why', 'Hold a button until it fills', 30),
     ('DRAW S · C · M', 'Claim for the current player', '', 72),
 ]
 # Finger trails, illustrated rather than font glyphs.
@@ -23,17 +24,25 @@ for scene, (title, sub, hint, steps) in enumerate(scenes):
     for step in range(steps):
         im = Image.new('RGB', (800,440), '#100f0d'); d = ImageDraw.Draw(im)
         d.text((36,26), 'DUNE COMPANION', font=f(14,True), fill='#b4aa94')
-        d.text((36,93), title, font=f(28 if scene<2 else 34,True), fill='#ee873d')
+        d.text((36,93), title, font=f(34 if scene==3 else 28,True), fill='#ee873d')
         d.text((36,149), sub, font=f(21), fill='#f5eedf')
-        if scene==2:
+        if scene==3:
             hint = ['S · Swordmaster','C · High Council','M · Mentat'][step//24]
         d.text((36,337), hint, font=f(15), fill='#b4aa94')
-        d.text((36,393), f'{scene+1} / 3     GESTURE GUIDE', font=f(12), fill='#807768')
+        d.text((36,393), f'{scene+1} / {len(scenes)}     GESTURE GUIDE', font=f(12), fill='#807768')
         phone=Image.new('RGBA',(170,270)); pd=ImageDraw.Draw(phone)
         pd.rounded_rectangle((4,4,165,265),radius=25,fill='#1b1a17',outline='#72634d',width=3)
         pd.rounded_rectangle((14,20,155,248),radius=14,fill='#0b0b09')
         pd.text((34,43),'PLAYER TURN',font=f(12,True),fill='#b4aa94')
         if scene==2:
+            pd.text((40,70),'AGENT 3?',font=f(17,True),fill='#ed873b')
+            for j,label in enumerate(('SWORDMASTER','EXTRA AGENT','MISTAKE')):
+                y=110+j*42
+                if j==0 and step>=5: pd.rectangle((23,y,23+round(123*min(1,(step-4)/12)),y+32),fill='#72634d')
+                pd.rounded_rectangle((22,y,147,y+32),radius=5,outline='#ee873d',width=2)
+                pd.text((84,y+16),label,font=f(12,True),fill='#f5eedf',anchor='mm')
+            if step>=5: pd.ellipse((74,118,94,138),outline='#f5b36b',width=2)
+        elif scene==3:
             points=letters[step//24]; progress=min(1,(step%24+1)/16)
             # Reveal the path by distance so every letter draws at a steady speed.
             lengths=[math.dist(a,b) for a,b in zip(points,points[1:])]

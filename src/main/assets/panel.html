@@ -16,7 +16,7 @@
   #status{border:1px solid var(--ash);border-radius:10px;padding:16px;margin-bottom:14px;text-align:center;letter-spacing:1px}
   .meta{font-size:12px;color:var(--ash);letter-spacing:2px}.phase{font-size:22px;font-weight:900;margin:8px 0}.player{font-size:18px;font-weight:900}
   #turnTimer{font-size:54px;font-weight:900;line-height:1.15;margin:10px 0;color:var(--fire)}#turnTimer.pulse{animation:pulse .8s infinite alternate}#gameTimer{font-size:24px;font-weight:900;margin-top:12px;color:var(--fire)}@keyframes pulse{to{opacity:.3}}
-  .players{display:grid;gap:7px;margin:10px 0}.playerRow{display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:center;border-bottom:1px solid #3b1b0a;padding:8px 0}.rowBtns{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;gap:6px}.playerRow button{font-size:11px;padding:11px 4px}.done{opacity:.45}.turnOrder{font-size:11px;letter-spacing:1px;color:var(--ash);border:1px solid #3b1b0a;border-radius:8px;padding:10px;margin:12px 0;line-height:1.6}.scoreCard{border:1px solid var(--fire);border-radius:10px;padding:14px;margin:14px 0}.scoreRow{display:grid;grid-template-columns:1fr 90px;gap:10px;align-items:center}.scoreRow input{margin:4px 0}.scoreRow input.missing{border-color:#ff4d2e;background:#2a0f06}.scoreCard select{margin:8px 0}
+  .players{display:grid;gap:7px;margin:10px 0}.playerRow{display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:center;border-bottom:1px solid #3b1b0a;padding:8px 0}.rowBtns{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;gap:6px}.playerRow button{font-size:11px;padding:11px 4px}.done{opacity:.45}.turnOrder{font-size:11px;letter-spacing:1px;color:var(--ash);border:1px solid #3b1b0a;border-radius:8px;padding:10px;margin:12px 0;line-height:1.6}.scoreCard{border:1px solid var(--fire);border-radius:10px;padding:14px;margin:14px 0}.scoreRow{display:grid;grid-template-columns:1fr 176px;gap:10px;align-items:center}.scoreRow input{margin:0;text-align:center;font-size:18px;padding:12px 2px}.stepper{display:grid;grid-template-columns:46px 1fr 46px;gap:5px;margin:4px 0}.stepper button{padding:0;font-size:22px;touch-action:manipulation}.scoreRow small{display:block;font-size:10px;color:var(--ash);letter-spacing:1px}#teamTotals{text-align:center;font-weight:900;margin:12px 0}#agentConfirm{border:2px solid var(--fire);border-radius:10px;padding:14px;margin:0 0 14px;text-align:center}#agentConfirm button{margin-top:8px}[hidden]{display:none!important}.scoreRow input.missing{border-color:#ff4d2e;background:#2a0f06}.scoreCard select{margin:8px 0}
   #game{display:none}#toast{position:fixed;left:0;right:0;bottom:0;background:var(--fire);color:var(--ink);text-align:center;padding:14px;font-weight:800;letter-spacing:2px;transform:translateY(100%);transition:transform .18s}#toast.show{transform:translateY(0)}
   a.back{display:inline-block;color:var(--ash);text-decoration:none;font-size:11px;letter-spacing:2px;margin-bottom:14px}
   details{margin:22px 0 8px}summary{font-size:11px;letter-spacing:3px;color:var(--ash);cursor:pointer;padding:10px 0;list-style:none}summary::-webkit-details-marker{display:none}summary::before{content:'▸ '}details[open] summary::before{content:'▾ '}
@@ -36,33 +36,45 @@
 <nav id="tabs"><button data-tab="play" onclick="showTab('play')">GAME</button><button data-tab="stats" onclick="showTab('stats')">STATS</button><button data-tab="guide" onclick="showTab('guide')">GUIDE</button></nav>
 <div class="tab" id="tab-play">
 <section id="setup"><p class="note">NEW HERE? OPEN THE <b>GUIDE</b> TAB ABOVE FIRST.</p><h2>SEATING · CLOCKWISE</h2>
-  <label>PLAYER COUNT</label><select id="count" onchange="seatCount()"><option value="3">3 PLAYERS</option><option value="4">4 PLAYERS</option></select>
+  <label>PLAYER COUNT</label><select id="count" onchange="seatCount()"><option value="3">3 PLAYERS</option><option value="4">4 PLAYERS</option><option value="6">6 PLAYERS · 3v3 TEAMS</option></select>
+  <p id="teamHint" class="note" hidden>CLOCKWISE AROUND THE TABLE, STARTING FROM MUAD’DIB. THE TEAMS ALTERNATE AND THE COMMANDERS FACE EACH OTHER. ALLIES CHOOSE THEIR COLOUR.</p>
   <div class="grid">
     <div><label>SEAT 1</label><select class="seat"><option>BLUE</option><option>GREEN</option><option>RED</option><option>YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS COLOUR"></div>
-    <div><label>SEAT 2</label><select class="seat"><option>GREEN</option><option>BLUE</option><option>RED</option><option>YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS COLOUR"></div>
-    <div><label>SEAT 3</label><select class="seat"><option>RED</option><option>BLUE</option><option>GREEN</option><option>YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS COLOUR"></div>
+    <div><label>SEAT 2</label><select class="teamColour" data-seat="1" data-prev="blue" onchange="swapTeamColour(this)" hidden><option value="blue" selected>BLUE</option><option value="red">RED</option><option value="green">GREEN</option><option value="yellow">YELLOW</option></select><select class="seat"><option>GREEN</option><option>BLUE</option><option>RED</option><option>YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS COLOUR"></div>
+    <div><label>SEAT 3</label><select class="teamColour" data-seat="2" data-prev="red" onchange="swapTeamColour(this)" hidden><option value="blue">BLUE</option><option value="red" selected>RED</option><option value="green">GREEN</option><option value="yellow">YELLOW</option></select><select class="seat"><option>RED</option><option>BLUE</option><option>GREEN</option><option>YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS COLOUR"></div>
     <div id="seat4"><label>SEAT 4</label><select class="seat"><option>YELLOW</option><option>BLUE</option><option>GREEN</option><option>RED</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS COLOUR"></div>
+    <div class="teamSeat"><label>SEAT 5</label><select class="teamColour" data-seat="4" data-prev="green" onchange="swapTeamColour(this)" hidden><option value="blue">BLUE</option><option value="red">RED</option><option value="green" selected>GREEN</option><option value="yellow">YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS SEAT"></div>
+    <div class="teamSeat"><label>SEAT 6</label><select class="teamColour" data-seat="5" data-prev="yellow" onchange="swapTeamColour(this)" hidden><option value="blue">BLUE</option><option value="red">RED</option><option value="green">GREEN</option><option value="yellow" selected>YELLOW</option></select><input class="playerName" maxlength="32" autocomplete="off" placeholder="PLAYER NAME"><input class="playerName2" maxlength="32" autocomplete="off" placeholder="+ SHARING THIS SEAT"></div>
   </div>
-  <label>FIRST PLAYER</label><select id="first"><option>BLUE</option><option>GREEN</option><option>RED</option><option>YELLOW</option></select>
+  <label>FIRST PLAYER</label><select id="first"><option>BLUE</option><option>GREEN</option><option>RED</option><option>YELLOW</option></select><select id="teamFirst" hidden></select>
   <div id="setupOrder" class="turnOrder"></div>
-  <div style="margin-top:16px">
-    <label style="display:flex;align-items:center;gap:10px"><input id="shareStats" type="checkbox" disabled style="width:20px;margin:0"> SHARE FINISHED STATS ON DUBBLEG</label>
-    <p class="note">Uploads names, scores and turn timings after a winner is recorded. Anyone with the unlisted link can view them.</p>
+  <!-- Only one of these two shows: the choice for this game once connected, how to connect until then. -->
+  <div id="shareChoice" style="margin-top:16px" hidden>
+    <label style="display:flex;align-items:center;gap:10px"><input id="shareStats" type="checkbox" disabled style="width:20px;margin:0"> SHARE THIS GAME'S STATS ONLINE</label>
+    <p class="note">When someone wins, names, scores and turn timings are uploaded to DubbleG. Anyone with the unlisted link can view them.</p>
     <p id="setupDubbleg" class="note"></p>
-    <button id="connectDubbleg" onclick="connectDubbleg()">CONNECT DUBBLEG</button>
   </div>
   <button class="primary" style="margin-top:16px" onclick="startGame('live')">START GAME</button>
+  <details id="shareSetup" style="margin-top:16px" hidden><summary>SHARE STATS ONLINE (OPTIONAL)</summary>
+    <p class="note">Not needed to play: every finished game is saved on the display phone. To get a web link for a game's stats, connect the phone to DubbleG once, with a code from the DubbleG admin.</p>
+    <button id="connectDubbleg" onclick="connectDubbleg()">ENTER CODE ON DISPLAY PHONE</button>
+    <p id="connectNext" class="note" hidden>NOW LOOK AT THE DISPLAY PHONE AND ENTER THE CODE THERE. A SHARING CHECKBOX APPEARS HERE ONCE IT IS CONNECTED.</p>
+  </details>
 </section>
 <section id="game"><div id="status"></div><div id="autoAdvance"><div id="autoText"></div><div class="track"><div class="fill" id="autoFill"></div></div></div>
+  <div id="agentConfirm" hidden></div>
   <button class="stop wide" style="margin-bottom:10px" onclick="endGame()">END GAME</button>
-  <div class="grid"><button id="pause" onclick="pauseGame()">PAUSE TIMER</button><button id="endRound" onclick="endRound()">END ROUND · NEXT ROUND</button></div>
+  <div class="grid"><button id="pause" onclick="pauseGame()">PAUSE TIMER</button><button id="endRound" onclick="endRound()">END ROUND</button></div>
   <div id="turnControls" class="grid"><button class="primary" id="agentDone" onclick="fire('/dune/agent-done','AGENT TURN COMPLETE')">END AGENT TURN</button><button class="primary" id="revealDone" onclick="fire('/dune/reveal-done','REVEAL COMPLETE')">FINISH REVEAL</button></div>
   <button id="undoTurn" style="margin-top:10px" onclick="undoTurn()">UNDO LAST TURN</button>
   <button class="primary" id="phaseNext" style="margin-top:10px" onclick="fire('/dune/phase-next','PHASE COMPLETE')">BEGIN COMBAT</button>
   <div id="turnOrder" class="turnOrder"></div>
   <details id="playerTokens"><summary>SWORDMASTER · HIGH COUNCIL</summary><div class="players" id="players"></div></details>
-  <div class="scoreCard" id="scoreCard" style="display:none"><h2 id="scoreTitle">RECORD VICTORY POINTS</h2><div id="scoreInputs"></div><select id="scoreWinner" style="display:none"></select><button class="primary" onclick="submitScores()">SAVE CHECKPOINT</button></div>
-  <div class="grid"><button id="undo" onclick="fire('/dune/undo','UNDONE')">UNDO ROUND</button><button onclick="fire('/dune/replay','CUE REPLAYED')">REPLAY CUE</button></div>
+  <details id="namesCard"><summary>PLAYER NAMES</summary><p class="note">CORRECT A NAME AT ANY TIME. THE GAME CARRIES ON.</p><div id="nameInputs"></div><button onclick="saveNames()">SAVE NAMES</button></details>
+  <button id="openScores" style="margin-top:10px" onclick="openScores()">UPDATE VICTORY POINTS</button>
+  <p class="note" id="scoreNote"></p>
+  <div class="scoreCard" id="scoreCard" style="display:none"><h2 id="scoreTitle">RECORD VICTORY POINTS</h2><div id="scoreInputs"></div><div id="teamTotals"></div><select id="scoreWinner" style="display:none"></select><button class="primary" id="saveScores" onclick="submitScores(false)">SAVE VP</button><button id="saveFinal" class="primary stop" style="margin-top:8px" onclick="submitScores(true)">END GAME</button><button id="cancelScores" style="margin-top:8px" onclick="closeScores()">BACK TO THE GAME</button></div>
+  <div class="grid"><button id="undo" onclick="undoRound()">UNDO ROUND</button><button onclick="fire('/dune/replay','CUE REPLAYED')">REPLAY CUE</button></div>
   <div class="grid" style="margin-top:10px"><button onclick="fire('/audio/test?clip=steward_speaker_test','TESTING SPEAKER')">TEST SPEAKER</button><button onclick="fire('/audio/reset','AUDIO CLEARED')">CLEAR AUDIO QUEUE</button></div>
   <h2>DECLARE WINNER</h2><div class="grid" id="winners"></div></section>
 <details><summary>GESTURE DEBUG</summary><div id="gestures" class="turnOrder">…</div>
@@ -70,6 +82,7 @@
 </div>
 <div class="tab" id="tab-stats">
   <div id="dubblegConnection" class="note"></div>
+  <button id="manageDubbleg" onclick="connectDubbleg()" hidden>CHANGE OR DISCONNECT ON DISPLAY PHONE</button>
   <div id="statsCurrent"></div>
   <div id="statsDetail"></div>
   <h2>ALL GAMES</h2><div id="statsAllTime" class="note">…</div>
@@ -85,42 +98,52 @@
 <li>Open <b>Dune Companion</b> on the display phone and allow notifications (it keeps the companion running with the screen off).</li>
 <li>Connect this device to the <b>same Wi-Fi</b> as the display phone, then scan the QR code on the display. If the page won't load (guest or office Wi-Fi often blocks it), turn on the display phone's <b>hotspot</b>, join it from this device, and scan again.</li>
 <li>Turn the display phone's media volume up. The voice comes from its speaker.</li>
-<li>On the <b>GAME</b> tab, pick 3 or 4 players, set each seat's colour <b>clockwise</b> from any seat, and add names if you like. Two people can share a colour. Choose the first player and check the turn order shown, then press <b>START GAME</b>.</li>
+<li>On the <b>GAME</b> tab, pick 3 or 4 players (or 6 for <b>3v3</b>, below), set each seat's colour <b>clockwise</b> from any seat, and add names if you like. Two people can share a colour. Choose the first player and check the turn order shown, then press <b>START GAME</b>.</li>
 <li>Lay the display phone face up in the middle of the table.</li>
 </ul>
 <h2>ON THE DISPLAY PHONE</h2>
 <ul>
 <li><b>Spin it a full turn</b> while it lies flat to end an agent turn. Two half-turns the same way also count. Let it rest for a second first. A spin as you set it down doesn't count.</li>
-<li><b>Shake it</b> in the hand to finish your reveal turn. During combat, a shake marks combat resolved.</li>
-<li><b>Double-tap</b> the screen to end an agent turn. <b>Triple-tap</b> to finish your reveal or resolve combat. Pause briefly after tapping; the app waits for the last tap before acting.</li>
+<li><b>Shake it</b> in the hand to finish your reveal turn. During combat, a shake marks combat resolved. After Recall, it starts the next conflict.</li>
+<li><b>Double-tap</b> the screen to end an agent turn. <b>Triple-tap</b> does the same as a shake: finish your reveal, resolve combat, or start the next conflict. Pause briefly after tapping; the app waits for the last tap before acting.</li>
+<li><b>No agents left?</b> Ending another agent turn asks what it was: <b>Swordmaster</b>, <b>extra agent</b> or <b>mistake</b>. Hold a button to choose, answer here, or shake or triple-tap to reveal instead.</li>
 <li><b>Draw a letter</b> on the screen to claim a space for whoever has the turn: <b>S</b> Swordmaster, <b>C</b> High Council, <b>M</b> Mentat. Experimental: S and C read well, M less so. If a letter isn't recognised, nothing happens.</li>
-<li><b>Long-press</b> the display for the gesture debug overlay and the exit buttons.</li>
+<li><b>Long-press</b> the display during a game for a menu: <b>pause</b> or resume the timer, <b>undo turn</b>, go <b>back to the game</b>, or <b>exit and end the game</b>. Hold a button until it fills.</li>
 </ul>
 <h2>A ROUND</h2>
 <ul>
-<li>The companion says the round and who is first player, then names whoever has the turn after each turn ends. Players who have revealed are skipped, and the companion says so.</li>
-<li>Turn timers call out at 5, 7 and 10 minutes, and it says each hour of game time.</li>
-<li>When the last player reveals, <b>combat starts by itself</b>. When combat is resolved, <b>shake the display</b> or press <b>COMPLETE COMBAT</b>. That is the only step anyone has to take between rounds.</li>
-<li><b>Collect your rewards</b>, <b>Makers</b> and <b>Recall</b> then run by themselves, and the next round starts. The display and this panel count down to each one ("MAKERS IN 12") so nobody sits waiting for a button.</li>
-<li><b>Victory points</b> are asked for after conflicts <b>5 and 9</b>, and at the end. The companion says "Update the scores" and the round waits until they're entered here. Once saved, it reads the standings back, leader first. <b>REPLAY CUE</b> repeats the reminder.</li>
+<li>The companion says the round and who is first player, then names whoever has the turn after each turn ends, and says when a player <b>has revealed</b>. Players who have revealed are skipped, and the companion says so.</li>
+<li>Turn timers call out at 5, 7 and 10 minutes, then every 2 minutes, and it says each hour of game time.</li>
+<li>When the last player reveals, <b>combat starts by itself</b>. When combat is resolved, <b>shake the display</b> or press <b>COMPLETE COMBAT</b>. </li>
+<li><b>Collect your rewards</b>, <b>Makers</b> and <b>Recall</b> then run by themselves, with a countdown on the display and here. The game then <b>waits</b>, so setting up is not charged to anyone. <b>Shake or triple-tap</b> to start the next round, or press <b>START ROUND</b> here. You can pause the timer here for a break.</li>
+<li><b>Victory points</b> are asked for after conflicts <b>5 and 9</b>, and at the end. The companion says "Update the scores" and the round waits until they're entered here. Once saved, it reads the standings back, leader first. <b>REPLAY CUE</b> repeats the reminder. You can also save or correct scores in any other round with <b>UPDATE VICTORY POINTS</b>.</li>
 <li>After conflict 10, enter the final scores and pick the winner. To end early, use a <b>WINS</b> button under Declare Winner.</li>
+</ul>
+<h2>3v3 TEAMS</h2>
+<ul>
+<li>Pick <b>6 PLAYERS</b> for the Dune: Imperium – Uprising team game. Seats run clockwise from <b>Muad’Dib</b>, with <b>Shaddam</b> opposite and the teams alternating. Allies pick their colours.</li>
+<li>There are <b>nine</b> rounds. Commanders start on 4 points and Allies on 1.</li>
+<li>Scores are asked for after conflicts <b>5 and 8</b>, but the round doesn't stop for them. The companion reads out each team's total.</li>
+<li>Once anyone has 10 points, or after round 9, there is no next round. Enter the final scores and press <b>END GAME</b>. If the teams are level, choose who won the tiebreak.</li>
+<li>The Mentat isn't tracked in 3v3, so drawing <b>M</b> is refused.</li>
 </ul>
 <h2>FIXING MISTAKES</h2>
 <ul>
 <li><b>UNDO TURN</b> gives the last turn back (for a spin or shake that fired by accident).</li>
-<li><b>UNDO ROUND</b> undoes the last round change. <b>END ROUND</b> skips to the next round.</li>
+<li><b>UNDO ROUND</b> undoes the last round change. In 3v3 it also discards a round already under way. <b>END ROUND</b> skips to the wait for the next conflict.</li>
+<li><b>PLAYER NAMES</b> corrects a name during the game, in the turns already played too.</li>
 <li><b>PAUSE TIMER</b> stops the turn and game clocks for breaks. Paused time isn't counted in stats.</li>
 <li>Swordmaster and High Council toggles are under <b>SWORDMASTER · HIGH COUNCIL</b>. Tap again to take one back.</li>
 </ul>
 <h2>STATS</h2>
-<p>To share a finished game, choose <b>CONNECT DUBBLEG</b> in game setup and enter the one-time phone credential on the display. Check <b>SHARE FINISHED STATS ON DUBBLEG</b> before starting to share when a winner is recorded. You can also open a past game here and choose <b>SHARE ON DUBBLEG</b>. This uploads names, scores and turn timings and returns an unlisted link. Anyone with the link can view it. Uploads retry while the display app is running with internet access. Deleting local history does not delete a shared page; ask the DubbleG admin to revoke it.</p>
+<p><b>Sharing online is optional.</b> To set it up, get a code from the DubbleG admin, open <b>SHARE STATS ONLINE</b> under START GAME, and enter the code on the display phone. You do this once. After that, setup shows a <b>SHARE THIS GAME'S STATS ONLINE</b> checkbox: tick it for each game you want uploaded when someone wins. You can also open a past game in <b>STATS</b> and choose <b>SHARE ON DUBBLEG</b>. This uploads names, scores and turn timings and returns an unlisted link. Anyone with the link can view it. Uploads retry while the display app is running with internet access. Deleting local history does not delete a shared page; ask the DubbleG admin to revoke it.</p>
 <p>Every game that ends with a winner is saved on the display phone. The <b>STATS</b> tab shows the current game live and every past game: game time, turns and time per player, agent vs reveal turns, time per round, and the victory points at each checkpoint. <b>ALL GAMES</b> totals wins and averages by player name, so type names the same way each time. Use <b>EXPORT HISTORY</b> now and then as a backup.</p>
 <h2>TROUBLESHOOTING</h2>
 <ul>
 <li><b>Panel says NO CONNECTION:</b> check both devices are on the same network, or use the hotspot. The display app must still be running (look for its notification).</li>
 <li><b>No voice:</b> raise the display phone's media volume, then press <b>TEST SPEAKER</b>.</li>
 <li><b>Closed the app by accident:</b> reopen it. The game is saved on every change and carries on where it was.</li>
-<li><b>To close it:</b> long-press the display, then <b>EXIT · KEEP GAME</b> (the clocks pause, and reopening carries on; resume here with <b>RESUME TIMER</b>) or <b>EXIT · END GAME</b> (tap twice; the game is discarded). <b>Stop</b> on its notification keeps the game.</li>
+<li><b>To close it:</b> <b>Stop</b> on its notification keeps the game: the clocks pause, and reopening carries on; resume from the display's long-press menu or here with <b>RESUME TIMER</b>. To discard the game instead, long-press the display and hold <b>EXIT · END GAME</b>.</li>
 </ul>
 <p class="note">FAN-MADE. NOT AFFILIATED WITH OR ENDORSED BY DIRE WOLF OR LEGENDARY.</p>
 </div></div>
@@ -128,7 +151,23 @@
 <script>
 var latest={},timer,toastEl=document.getElementById('toast');
 function toast(m){toastEl.textContent=m;toastEl.classList.add('show');clearTimeout(timer);timer=setTimeout(function(){toastEl.classList.remove('show')},1400)}
-function seatCount(){document.getElementById('seat4').style.display=document.getElementById('count').value==='4'?'block':'none';previewOrder()}seatCount();
+// Six players is always the 3v3 team game, where a seat is a role and only the Allies pick colours.
+var TEAM_ROLES=['FREMEN COMMANDER','IMPERIAL ALLY','FREMEN ALLY','IMPERIAL COMMANDER','FREMEN ALLY','IMPERIAL ALLY'],SEAT_LABELS={'light-blue':'MUAD’DIB',grey:'SHADDAM'};
+function seatLabel(c){return SEAT_LABELS[c]||String(c||'').toUpperCase()}
+function isTeam(){return document.getElementById('count').value==='6'}
+function teamColours(){var c=['light-blue','','','grey','',''];document.querySelectorAll('.teamColour').forEach(function(s){c[+s.dataset.seat]=s.value});return c}
+function swapTeamColour(sel){document.querySelectorAll('.teamColour').forEach(function(s){if(s!==sel&&s.value===sel.value){s.value=sel.dataset.prev;s.dataset.prev=s.value}});sel.dataset.prev=sel.value;previewOrder()}
+function seatCount(){
+ var n=+document.getElementById('count').value,team=n===6;
+ document.querySelectorAll('#setup .playerName').forEach(function(f,i){
+  var card=f.parentElement,colour=card.querySelector('.seat');
+  card.style.display=i<n?'block':'none';if(colour)colour.hidden=team;
+  card.querySelector('label').textContent=team?(i+1)+' · '+(i%3===0?seatLabel(teamColours()[i])+' · ':'')+TEAM_ROLES[i]:'SEAT '+(i+1)});
+ document.querySelectorAll('.teamColour').forEach(function(s){s.hidden=!team});
+ document.getElementById('teamHint').hidden=!team;
+ document.getElementById('first').hidden=team;document.getElementById('teamFirst').hidden=!team;
+ previewOrder()}
+seatCount();
 // Seating happens while people are still sitting down, so colours get reassigned constantly.
 // Picking a colour another seat already holds swaps the two rather than leaving a duplicate
 // for the host to spot and unpick by hand. All four seats take part, including a hidden seat 4
@@ -149,6 +188,12 @@ function previewOrder(){
  var n=+document.getElementById('count').value,seats=document.querySelectorAll('.seat'),
      names=document.querySelectorAll('.playerName'),mates=document.querySelectorAll('.playerName2'),
      first=document.getElementById('first').value.toLowerCase(),cols=[];
+ if(isTeam()){
+  var lead=document.getElementById('teamFirst'),from=+lead.value||0,opts='',seq=[],seat=function(i){return esc(seatName(names,mates,i)||seatLabel(teamColours()[i]))};
+  TEAM_ROLES.forEach(function(role,i){opts+='<option value="'+i+'">'+(i+1)+' · '+seat(i)+'</option>'});
+  if(lead.dataset.html!==opts){lead.innerHTML=opts;lead.dataset.html=opts;lead.value=from}
+  for(var t=0;t<6;t++)seq.push(seat((from+t)%6)+(t===0?' ★':''));
+  el.innerHTML='TURN ORDER · CLOCKWISE<br>'+seq.join('  →  ');return}
  for(var i=0;i<n;i++)cols.push(seats[i].value.toLowerCase());
  var start=cols.indexOf(first);
  if(new Set(cols).size!==cols.length){el.innerHTML='TURN ORDER · COLOURS MUST BE UNIQUE';return}
@@ -159,14 +204,17 @@ function previewOrder(){
  el.innerHTML='TURN ORDER · CLOCKWISE<br>'+out.join('  →  ');
 }
 document.addEventListener('input',previewOrder);document.addEventListener('change',previewOrder);
-function selectedColors(){var n=+document.getElementById('count').value,s=document.querySelectorAll('.seat'),a=[];for(var i=0;i<n;i++)a.push(s[i].value.toLowerCase());return a}
+function selectedColors(){if(isTeam())return teamColours();var n=+document.getElementById('count').value,s=document.querySelectorAll('.seat'),a=[];for(var i=0;i<n;i++)a.push(s[i].value.toLowerCase());return a}
 // What a seat is called when two people share it. Matches DuneSession.seatName on the app side.
 function seatName(names,mates,i){return [(names[i].value||'').trim(),(mates[i].value||'').trim()].filter(Boolean).join(' & ')}
-function startGame(mode){var c=selectedColors(),n=+document.getElementById('count').value,f=document.getElementById('first').value.toLowerCase(),p='/dune/start?shareStats='+document.getElementById('shareStats').checked+'&mode='+mode+'&colors='+c.join(',')+'&first='+f,inputs=document.querySelectorAll('.playerName'),mates=document.querySelectorAll('.playerName2');if(new Set(c).size!==c.length){toast('COLORS MUST BE UNIQUE');return}if(c.indexOf(f)<0){toast('FIRST PLAYER NOT SEATED');return}for(var i=0;i<n;i++){var name=inputs[i].value.trim(),mate=mates[i].value.trim();if(name)p+='&name'+i+'='+encodeURIComponent(name);if(mate)p+='&name'+i+'b='+encodeURIComponent(mate)}document.getElementById('shareStats').checked=false;fire(p,'GAME STARTED')}
-function fire(path,msg){fetch(path,{headers:{'X-Dune-Panel':'1'}}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw Error(j.error||'FAILED');toast(msg);refresh()})}).catch(function(e){toast(e.message||'NO CONNECTION')})}
-function endGame(c){if(c){fire('/dune/end?winner='+c,c.toUpperCase()+' WINS');return}if(window.confirm('END THE CURRENT GAME?')){fire('/dune/end-game','GAME ENDED')}}
+function startGame(mode){var c=selectedColors(),n=+document.getElementById('count').value,f=isTeam()?c[+document.getElementById('teamFirst').value||0]:document.getElementById('first').value.toLowerCase(),p='/dune/start?shareStats='+document.getElementById('shareStats').checked+'&mode='+mode+'&colors='+c.join(',')+'&first='+f,inputs=document.querySelectorAll('.playerName'),mates=document.querySelectorAll('.playerName2');if(new Set(c).size!==c.length){toast('COLORS MUST BE UNIQUE');return}if(c.indexOf(f)<0){toast('FIRST PLAYER NOT SEATED');return}if(isTeam()){var seen={};for(var k=0;k<n;k++){var all=[inputs[k].value,mates[k].value];for(var q=0;q<2;q++){var key=all[q].trim().toLowerCase();if(key&&seen[key]){toast('PLAYER ALREADY SEATED');return}if(key)seen[key]=1}}}for(var i=0;i<n;i++){var name=inputs[i].value.trim(),mate=mates[i].value.trim();if(name)p+='&name'+i+'='+encodeURIComponent(name);if(mate)p+='&name'+i+'b='+encodeURIComponent(mate)}document.getElementById('shareStats').checked=false;fire(p,'GAME STARTED')}
+function fire(path,msg,done){fetch(path,{headers:{'X-Dune-Panel':'1'}}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw Error(j.error||'FAILED');toast(msg);if(done)done();refresh()})}).catch(function(e){toast(e.message||'NO CONNECTION')})}
+function endGame(){if(window.confirm('END THE CURRENT GAME?')){fire('/dune/end-game','GAME ENDED')}}
 function pauseGame(){fire('/dune/pause',latest.paused?'TIMER RESUMED':'GAME TIMER PAUSED')}
-function endRound(){if(window.confirm('END THIS ROUND AND START THE NEXT ROUND?')){fire('/dune/end-round','NEXT ROUND STARTED')}}
+function endRound(){if(window.confirm('END THIS ROUND AND WAIT FOR THE NEXT CONFLICT?')){fire('/dune/end-round','READY FOR NEXT CONFLICT')}}
+// In 3v3 a round can be undone part-played, which throws away its turns and scores.
+function undoRound(){if(!latest.teams||window.confirm('GO BACK TO THE PREVIOUS ROUND AND DISCARD THIS ONE?'))fire('/dune/undo','UNDONE')}
+function answerAgent(choice){var a=latest.agentConfirmation;if(a)fire('/dune/agent-confirm?choice='+choice+'&turn='+a.turn,{swordmaster:'SWORDMASTER',extra:'EXTRA AGENT',mistake:'TURN CARRIES ON'}[choice])}
 // No confirm: this is the recovery path for a turn a spin or shake ended by accident, and a
 // dialog in the way of that is the reason someone reaches for the panel instead. Tapping it
 // wrongly costs one spin to put back.
@@ -179,22 +227,40 @@ function autoTick(){var box=document.getElementById('autoAdvance'),a=latest.acti
 function refresh(){fetch('/dune/state').then(function(r){return r.json()}).then(function(s){s.receivedAtMs=Date.now();latest=s;render(s)}).catch(function(){toast('NO CONNECTION')})}
 function fmt(ms){var t=Math.max(0,Math.floor(ms/1000)),m=Math.floor(t/60),q=t%60;return String(m).padStart(2,'0')+':'+String(q).padStart(2,'0')}
 function tick(){if(!latest.active)return;var gameEl=document.getElementById('gameTimer');if(gameEl){var running=!latest.paused&&!latest.winner,gameMs=(latest.gameElapsedMs||0)+(running?Date.now()-(latest.receivedAtMs||Date.now()):0);gameEl.textContent='GAME TIME · '+fmt(gameMs)}var el=document.getElementById('turnTimer');if(!el)return;var timed=latest.phase==='turns'&&latest.currentPlayer;if(!timed)return;var clock=latest.paused?(latest.pausedAtMs||Date.now()):Date.now(),ms=clock-latest.turnStartedAtMs;el.textContent=fmt(ms);el.classList.toggle('pulse',!latest.paused&&ms>=420000)}
-function swordmaster(c){fire('/dune/swordmaster?color='+c,c.toUpperCase()+' SWORDMASTER TOGGLED')}
+function swordmaster(c){fire('/dune/swordmaster?color='+c,seatLabel(c)+' SWORDMASTER TOGGLED')}
 function council(c){fire('/dune/high-council?color='+c,'HIGH COUNCIL UPDATED')}
-// Every seat is required — a partial checkpoint would publish a wrong scoreboard live —
+// Every seat is required — a partial checkpoint would leave a wrong scoreboard —
 // so name the seats that are blank and outline them rather than just refusing.
-function submitScores(){var p='/dune/checkpoint?',missing=[],cols=(latest.colors||[]);cols.forEach(function(c){var el=document.getElementById('vp-'+c),v=el?el.value.trim():'';if(v===''){missing.push(c);if(el)el.classList.add('missing')}else if(el){el.classList.remove('missing')}p+='vp_'+c+'='+encodeURIComponent(v)+'&'});if(missing.length){toast('MISSING SCORE · '+missing.join(', ').toUpperCase());return}var final=latest.round>=10||document.getElementById('scoreCard').dataset.final==='true';if(final){var w=document.getElementById('scoreWinner').value;if(!w){toast('CHOOSE THE WINNER');return}p+='final=true&winner='+w}fire(p,'VICTORY POINTS SAVED')}
+function scoreValues(){var out={};(latest.colors||[]).forEach(function(c){var el=document.getElementById('vp-'+c);out[c]=el?el.value.trim():''});return out}
+function sideTotals(points){var t={fremen:0,imperium:0};(latest.colors||[]).forEach(function(c){t[latest.teamOf[c]]+=+points[c]||0});return t}
+function submitScores(final){
+ var v=scoreValues(),cols=latest.colors||[],missing=cols.filter(function(c){return v[c]===''}),p='/dune/checkpoint?',picked=document.getElementById('scoreWinner').value;
+ cols.forEach(function(c){var el=document.getElementById('vp-'+c);if(el)el.classList.toggle('missing',v[c]==='');p+='vp_'+c+'='+encodeURIComponent(v[c])+'&'});
+ if(missing.length){toast('MISSING SCORE · '+missing.map(seatLabel).join(', '));return}
+ if(final){
+  var side='';
+  if(latest.teams){var t=sideTotals(v);side=t.fremen>t.imperium?'fremen':t.imperium>t.fremen?'imperium':picked;if(!side){toast('CHOOSE WHO WON THE TIEBREAK');return}p+='final=true&tie='+side}
+  else{if(!picked){toast('CHOOSE THE WINNER');return}p+='final=true&winner='+picked}
+  if(!window.confirm('END THE GAME? '+(latest.teams?side.toUpperCase():playerText(latest,picked))+' WINS.'))return;
+ }else if(!(latest.scoreCheckpoints||[]).length&&cols.every(function(c){return +v[c]===latest.latestPoints[c]})&&!window.confirm('THESE ARE STILL THE STARTING SCORES. SAVE ANYWAY?'))return;
+ fire(p,'VICTORY POINTS SAVED',closeScores)}
+function step(c,by){var el=document.getElementById('vp-'+c);el.value=Math.max(0,Math.min(20,(parseInt(el.value,10)||0)+by));updateTotals()}
+function updateTotals(){
+ var el=document.getElementById('teamTotals'),win=document.getElementById('scoreWinner');el.hidden=!latest.teams;if(!latest.teams)return;
+ var t=sideTotals(scoreValues());el.textContent='FREMEN '+t.fremen+'  ·  IMPERIUM '+t.imperium;
+ win.style.display=document.getElementById('scoreCard').dataset.final==='true'&&t.fremen===t.imperium?'block':'none'}
 function esc(v){return String(v||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function playerLabel(s,c){var name=s.playerNames&&s.playerNames[c]?esc(s.playerNames[c])+' · ':'';return name+c.toUpperCase()}
+function playerText(s,c){return (s.playerNames&&s.playerNames[c]?s.playerNames[c]+' · ':'')+seatLabel(c)}
+function playerLabel(s,c){var name=s.playerNames&&s.playerNames[c]?esc(s.playerNames[c])+' · ':'';return name+seatLabel(c)}
 function render(s){document.getElementById('setup').style.display=s.active?'none':'block';document.getElementById('game').style.display=s.active?'block':'none';if(!s.active)return;
  var who=s.currentPlayer?playerLabel(s,s.currentPlayer):(s.turnsComplete&&s.phase==='turns'?'TURNS COMPLETE':s.phaseName),timed=s.phase==='turns'&&s.currentPlayer;
- document.getElementById('status').innerHTML='<div class="meta">ROUND '+s.round+' · CONFLICT '+s.conflict+'</div><div class="phase">'+(s.winner?'GAME COMPLETE':s.phaseName)+'</div><div class="player">'+(s.winner?playerLabel(s,s.winner)+' WINS':who)+'</div>'+(s.paused?'<div class="meta">GAME TIMER PAUSED</div>':'')+(timed&&!s.winner?'<div id="turnTimer">00:00</div>':'')+'<div id="gameTimer">GAME TIME · 00:00</div>';
+ document.getElementById('status').innerHTML='<div class="meta">'+(s.teams?'3v3 · ':'')+'ROUND '+s.round+' · CONFLICT '+s.conflict+'</div><div class="phase">'+(s.winner?'GAME COMPLETE':s.phaseName)+'</div><div class="player">'+(s.winner?(s.teams?s.winner.toUpperCase()+(s.winner==='fremen'?' WIN':' WINS'):playerLabel(s,s.winner)+' WINS'):who)+'</div>'+(s.paused?'<div class="meta">GAME TIMER PAUSED</div>':'')+(timed&&!s.winner?'<div id="turnTimer">00:00</div>':'')+'<div id="gameTimer">GAME TIME · 00:00</div>';
  document.getElementById('turnControls').style.display=s.phase==='turns'&&!s.turnsComplete?'grid':'none';
  document.getElementById('agentDone').disabled=!!s.paused||!s.currentPlayer;
  document.getElementById('revealDone').disabled=!!s.paused;
- document.getElementById('pause').textContent=s.paused?'RESUME TIMER':'PAUSE TIMER';document.getElementById('pause').disabled=!!s.winner||s.phase!=='turns'||!s.currentPlayer;
- document.getElementById('endRound').disabled=!!s.winner||s.round>=10;
- var labels={turns:'BEGIN COMBAT',combat:'COMPLETE COMBAT',"combat-complete":'MAKERS START AUTOMATICALLY',makers:'RECALL STARTS AUTOMATICALLY',recall:(s.round>=10?'FINAL ROUND':'NEXT ROUND STARTS AUTOMATICALLY')};var next=document.getElementById('phaseNext');next.textContent=labels[s.phase]||s.phaseName;next.disabled=!!s.winner||!!s.paused||(s.phase==='turns'&&!s.turnsComplete)||s.phase==='combat-complete'||s.phase==='makers'||s.phase==='recall';
+ document.getElementById('pause').textContent=s.paused?'RESUME TIMER':'PAUSE TIMER';document.getElementById('pause').disabled=!!s.winner||!(s.phase==='waiting'||s.phase==='turns'&&s.currentPlayer);
+ document.getElementById('endRound').disabled=!!s.winner||s.endgame||s.phase==='waiting';
+ var labels={turns:'BEGIN COMBAT',combat:'COMPLETE COMBAT',"combat-complete":'MAKERS START AUTOMATICALLY',makers:'RECALL STARTS AUTOMATICALLY',recall:(s.endgame?'ENTER THE FINAL SCORES':'RECALL ENDS AUTOMATICALLY'),waiting:'START ROUND '+(s.round+1)};var next=document.getElementById('phaseNext');next.textContent=labels[s.phase]||s.phaseName;next.disabled=!!s.winner||!!s.paused||(s.phase==='turns'&&!s.turnsComplete)||s.phase==='combat-complete'||s.phase==='makers'||s.phase==='recall';
  document.getElementById('undo').disabled=!s.undoAvailable||!!s.winner;
  // Name whoever gets the turn back, so the tap can be checked before it happens — the person
  // holding the panel is usually not the person the companion skipped.
@@ -204,59 +270,81 @@ function render(s){document.getElementById('setup').style.display=s.active?'none
  document.getElementById('turnOrder').innerHTML='TURN ORDER · '+(s.turnOrder||s.colors).map(function(c){
    var mark=c===s.currentPlayer?'▸':'';return mark+playerLabel(s,c)+(c===s.first?' ★':'')}).join('  →  ');
  document.getElementById('players').innerHTML=s.colors.map(function(c){var done=s.revealedPlayers.indexOf(c)>=0,third=s.thirdAgentPlayers.indexOf(c)>=0,councilled=s.highCouncilPlayers.indexOf(c)>=0;return '<div class="playerRow '+(done?'done':'')+'"><b>'+playerLabel(s,c)+'</b><span>'+(done?'REVEALED':'IN PLAY')+'</span><div class="rowBtns"><button '+(s.paused?'disabled':'')+' onclick="swordmaster(\''+c+'\')">'+(third?'SWORD ✓':'SWORD')+'</button><button onclick="council(\''+c+'\')">'+(councilled?'COUNCIL ✓':'COUNCIL')+'</button></div></div>'}).join('');
- renderScoreCard(s);
- document.getElementById('winners').innerHTML=s.colors.map(function(c){return '<button class="stop" onclick="showFinalScores(\''+c+'\')">'+c.toUpperCase()+' WINS</button>'}).join('');tick()}
+ renderConfirm(s);renderScoreCard(s);renderNames(s);
+ document.getElementById('winners').innerHTML=s.teams?'<button class="stop wide" onclick="showFinalScores(\'\')">ENTER FINAL SCORES</button>':s.colors.map(function(c){return '<button class="stop" onclick="showFinalScores(\''+c+'\')">'+seatLabel(c)+' WINS</button>'}).join('');tick()}
+// The same question as on the display. Rebuilt only when it changes, so a tap is never lost.
+function renderConfirm(s){var el=document.getElementById('agentConfirm'),a=s.agentConfirmation,sig=a?a.turn+a.player:'';el.hidden=!a;if(el.dataset.sig===sig)return;el.dataset.sig=sig;if(!a){el.innerHTML='';return}
+ el.innerHTML='<b>'+playerLabel(s,a.player)+' · AGENT '+a.ordinal+'?</b>'+(a.canConfirmSwordmaster?'<button onclick="answerAgent(\'swordmaster\')">SWORDMASTER</button>':'')+'<button onclick="answerAgent(\'extra\')">EXTRA AGENT</button><button onclick="answerAgent(\'mistake\')">MISTAKE</button>'}
+// Rebuilt only for a new table, so the one-second poll cannot wipe a name being typed.
+function renderNames(s){var el=document.getElementById('nameInputs'),sig=JSON.stringify([s.colors,s.seatNames]);if(el.dataset.sig===sig)return;el.dataset.sig=sig;
+ el.innerHTML=s.colors.map(function(c,i){var n=s.seatNames[c]||[];return '<label>'+seatLabel(c)+'</label><div class="grid">'+[0,1].map(function(j){return '<input id="name'+i+(j?'b':'')+'" maxlength="32" autocomplete="off" placeholder="'+(j?'+ SHARING':'PLAYER NAME')+'" value="'+esc(n[j])+'">'}).join('')+'</div>'}).join('')}
+function saveNames(){var p='/dune/names?';latest.colors.forEach(function(c,i){['','b'].forEach(function(j){p+='name'+i+j+'='+encodeURIComponent(document.getElementById('name'+i+j).value.trim())+'&'})});fire(p,'NAMES SAVED')}
 // The card is rebuilt only when the round, the seating, or final-mode actually changes.
 // It used to be rebuilt on every 3s poll, which wiped whatever score the host was part
 // way through typing — so the checkpoint could never be completed, and the same poll
 // also re-hid the final-scores card straight after the WINS button opened it.
+// Scores may be saved in any round. A checkpoint round's wait for its combat, because they are read out.
 function renderScoreCard(s){
- var score=document.getElementById('scoreCard');
- var recorded=(s.scoreCheckpoints||[]).some(function(c){return c.conflict===s.round});
- if(recorded||s.winner)score.dataset.manual='';
- var manual=score.dataset.manual==='true',show=!!s.checkpointRequired||manual;
+ var score=document.getElementById('scoreCard'),mode=score.dataset.manual||'';
+ var locked=s.checkpointRounds.indexOf(s.round)>=0&&(s.phase==='turns'||s.phase==='combat');
+ if(s.winner||mode==='save'&&locked)mode=score.dataset.manual='';
+ var show=!s.winner&&(s.checkpointDue||!!mode),final=mode==='final'||s.checkpointDue&&s.endgame;
+ document.getElementById('openScores').style.display=show||locked||s.winner?'none':'block';
+ document.getElementById('scoreNote').textContent=s.winner||show?'':locked?'ROUND '+s.round+' IS A CHECKPOINT: SAVE ITS SCORES AFTER COMBAT.':'OPTIONAL OUTSIDE ROUNDS '+(s.teams?'5, 8':'5, 9')+' AND THE FINISH.';
  score.style.display=show?'block':'none';
  if(!show){score.dataset.sig='';return}
- var final=manual||s.round>=10,cols=s.colors||[];
  score.dataset.final=String(final);
- var sig=s.round+'|'+cols.join(',')+'|'+final;
+ var cols=s.colors||[],sig=[s.round,cols.join(','),final,mode,s.checkpointDue,JSON.stringify(s.playerNames),JSON.stringify(s.latestPoints)].join('|');
  if(score.dataset.sig===sig)return;
  score.dataset.sig=sig;
- document.getElementById('scoreTitle').textContent=final?'FINAL SCORES · CHOOSE WINNER':'CONFLICT '+s.round+' · VICTORY POINTS';
- document.getElementById('scoreInputs').innerHTML=cols.map(function(c){return '<label class="scoreRow"><span>'+playerLabel(s,c)+'</span><input id="vp-'+c+'" type="number" min="0" max="20" inputmode="numeric" placeholder="VP"></label>'}).join('');
- var winner=document.getElementById('scoreWinner');winner.style.display=final?'block':'none';
- winner.innerHTML='<option value="">CHOOSE WINNER</option>'+cols.map(function(c){return '<option value="'+c+'">'+playerLabel(s,c)+'</option>'}).join('')}
-function showFinalScores(c){var score=document.getElementById('scoreCard');score.dataset.manual='true';score.dataset.sig='';renderScoreCard(latest);document.getElementById('scoreWinner').value=c;score.scrollIntoView({behavior:'smooth'})}
+ document.getElementById('scoreTitle').textContent=final?'FINAL SCORES':'CONFLICT '+s.round+' · VICTORY POINTS';
+ document.getElementById('scoreInputs').innerHTML=cols.map(function(c){return '<div class="scoreRow"><span>'+playerLabel(s,c)+(s.teams?'<small>'+s.teamOf[c].toUpperCase()+'</small>':'')+'</span><div class="stepper"><button aria-label="Less" onclick="step(\''+c+'\',-1)">−</button><input id="vp-'+c+'" type="number" min="0" max="20" inputmode="numeric" oninput="updateTotals()" value="'+s.latestPoints[c]+'"><button aria-label="More" onclick="step(\''+c+'\',1)">+</button></div></div>'}).join('');
+ var winner=document.getElementById('scoreWinner');
+ winner.innerHTML=s.teams?'<option value="">TIED · WHO WON THE TIEBREAK?</option><option value="fremen">FREMEN</option><option value="imperium">IMPERIUM</option>':'<option value="">CHOOSE WINNER</option>'+cols.map(function(c){return '<option value="'+c+'">'+playerLabel(s,c)+'</option>'}).join('');
+ winner.style.display=final&&!s.teams?'block':'none';
+ // A 3v3 last round can be saved as it stands and finished later, once the intrigue cards are out.
+ document.getElementById('saveScores').style.display=final&&(!s.teams||locked)?'none':'block';
+ document.getElementById('saveFinal').style.display=final?'block':'none';
+ document.getElementById('cancelScores').style.display=mode?'block':'none';
+ updateTotals()}
+function openScores(){document.getElementById('scoreCard').dataset.manual='save';renderScoreCard(latest);document.getElementById('scoreCard').scrollIntoView({behavior:'smooth'})}
+function closeScores(){var score=document.getElementById('scoreCard');score.dataset.manual='';score.dataset.sig='';renderScoreCard(latest)}
+function showFinalScores(c){var score=document.getElementById('scoreCard');score.dataset.manual='final';score.dataset.sig='';renderScoreCard(latest);document.getElementById('scoreWinner').value=c;score.scrollIntoView({behavior:'smooth'})}
 function gestures(){fetch('/debug/state').then(function(r){return r.json()}).then(function(g){
  document.getElementById('gestures').innerHTML=(g.armed?'ARMED':'NOT ARMED')+' · '+(g.flat?'FLAT':'NOT FLAT')+' · SPIN '+Math.round(g.spinDegrees)+'°<br>SPINS '+g.spins+' · REFUSED '+g.spinsRejected+' · SHAKES '+g.shakes+' · TAPS '+g.taps+'<br>'+g.sensors.map(esc).join('<br>')}).catch(function(){})}
 // ---- Tabs. The last one opened is remembered in the URL, so a reload stays put.
 var tab='play';
 function showTab(t){tab=t;document.querySelectorAll('.tab').forEach(function(el){el.classList.toggle('on',el.id==='tab-'+t)});document.querySelectorAll('#tabs button').forEach(function(b){b.classList.toggle('on',b.dataset.tab===t)});try{history.replaceState(null,'','#'+t)}catch(e){}if(t==='stats')loadStats()}
 // ---- Stats
-var SEAT_COLOURS={blue:'#4a8fff',green:'#3fbf5f',red:'#ff4d4d',yellow:'#ffd23a'},openGame='';
+var SEAT_COLOURS={blue:'#4a8fff',green:'#3fbf5f',red:'#ff4d4d',yellow:'#ffd23a','light-blue':'#8fdcff',grey:'#a0a6b4',fremen:'#8fdcff',imperium:'#a0a6b4'},openGame='';
 function dur(ms){var t=Math.max(0,Math.round((ms||0)/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60),q=t%60;return h?h+'h '+String(m).padStart(2,'0')+'m':m+':'+String(q).padStart(2,'0')}
 function pct(x){return Math.round((x||0)*100)+'%'}
 function day(ms){return ms?new Date(ms).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):''}
 function dot(seat){return '<i class="dot" style="background:'+(SEAT_COLOURS[seat]||'#888')+'"></i>'}
 function getJson(path){return fetch(path,{headers:{'X-Dune-Panel':'1'}}).then(function(r){return r.json().then(function(j){if(!r.ok)throw Error(j.error||'FAILED');return j})})}
-function loadDubblegConnection(){getJson('/stats/connection').then(function(c){document.getElementById('dubblegConnection').textContent=c.connected?'DUBBLEG CONNECTED · '+c.name:'Connect DubbleG in game setup to share finished stats.';document.getElementById('setupDubbleg').textContent=c.connected?'Connected as '+c.name+'. Sharing is off unless checked for this game.':'Connect this phone once to enable sharing.';document.getElementById('shareStats').disabled=!c.connected;if(!c.connected)document.getElementById('shareStats').checked=false;document.getElementById('connectDubbleg').textContent=c.connected?'DUBBLEG CONNECTION':'CONNECT DUBBLEG'}).catch(function(){})}
-function connectDubbleg(){fetch('/stats/connect',{method:'POST',headers:{'X-Dune-Panel':'1'}}).then(function(r){if(!r.ok)throw Error('Could not open connection');toast('CONTINUE ON THE DISPLAY PHONE')}).catch(function(e){toast(e.message)})}
+function loadDubblegConnection(){getJson('/stats/connection').then(function(c){
+ var el=function(id){return document.getElementById(id)};
+ el('shareChoice').hidden=!c.connected;el('shareSetup').hidden=c.connected;
+ el('shareStats').disabled=!c.connected;if(!c.connected)el('shareStats').checked=false;else el('connectNext').hidden=true;
+ el('manageDubbleg').hidden=!c.connected;el('setupDubbleg').textContent=c.connected?'Connected as '+c.name+'. To disconnect, open STATS.':'';
+ el('dubblegConnection').textContent=c.connected?'DUBBLEG CONNECTED · '+c.name:'Sharing online is optional. To set it up, open SHARE STATS ONLINE under START GAME.'}).catch(function(){})}
+function connectDubbleg(){fetch('/stats/connect',{method:'POST',headers:{'X-Dune-Panel':'1'}}).then(function(r){if(!r.ok)throw Error('Could not open connection');document.getElementById('connectNext').hidden=false;toast('CONTINUE ON THE DISPLAY PHONE')}).catch(function(e){toast(e.message)})}
 function loadStats(){loadDubblegConnection();loadCurrentStats();getJson('/stats/all-time').then(renderAllTime).catch(function(){});getJson('/stats/games').then(renderGames).catch(function(){})}
 function loadCurrentStats(){getJson('/stats/current').then(function(st){document.getElementById('statsCurrent').innerHTML=st.active?'<h2>THIS GAME · LIVE</h2>'+gameStatsHtml(st):''}).catch(function(){})}
 function gameStatsHtml(st){
  var h='<div class="tiles"><div class="tile"><span>GAME TIME</span><b>'+dur(st.gameMs)+'</b></div><div class="tile"><span>ROUNDS</span><b>'+st.rounds+'</b></div><div class="tile"><span>TURNS</span><b>'+st.turns+'</b></div><div class="tile"><span>AVG TURN</span><b>'+dur(st.averageTurnMs)+'</b></div></div>';
- if(st.winnerName)h+='<p class="note" style="margin-top:10px">WINNER · '+dot(st.winner)+'<b>'+esc(st.winnerName)+'</b></p>';
+ if(st.winnerName)h+='<p class="note" style="margin-top:10px">WINNER · '+dot(st.winner)+'<b>'+esc(st.winnerName)+'</b>'+(st.teamPoints?' · FREMEN '+st.teamPoints.fremen+' · IMPERIUM '+st.teamPoints.imperium:'')+'</p>';
  h+='<h2>TURN TIME BY PLAYER</h2><div class="scroll"><table><tr><th>PLAYER</th><th>TURNS</th><th>TIME</th><th>SHARE</th><th>AVG</th><th>LONGEST</th><th>VP</th></tr>'+st.seats.map(function(s){return '<tr><td>'+dot(s.seat)+esc(s.name)+(s.winner?' ★':'')+'</td><td>'+s.turns+'</td><td>'+dur(s.totalMs)+'</td><td>'+pct(s.share)+'</td><td>'+dur(s.averageMs)+'</td><td>'+dur(s.longestMs)+'</td><td>'+(s.victoryPoints==null?'–':s.victoryPoints)+'</td></tr>'}).join('')+'</table></div>';
  h+='<h2>AGENT · REVEAL</h2><div class="scroll"><table><tr><th>TURN</th><th>COUNT</th><th>AVG</th><th>TIME</th><th>SHARE</th></tr>'+st.kinds.map(function(k){return '<tr><td>'+k.kind.toUpperCase()+'</td><td>'+k.turns+'</td><td>'+dur(k.averageMs)+'</td><td>'+dur(k.totalMs)+'</td><td>'+pct(k.share)+'</td></tr>'}).join('')+'</table></div>';
  if(st.roundTimes.length){var max=Math.max.apply(null,st.roundTimes.map(function(r){return r.turnTimeMs}))||1;
   h+='<h2>TURN TIME BY ROUND</h2>'+st.roundTimes.map(function(r){return '<div class="bar"><span>R'+r.round+'</span><i class="'+(r.round===st.slowestRound?'max':'')+'" style="width:'+Math.max(2,Math.round(r.turnTimeMs/max*100))+'%"></i><span style="text-align:right">'+dur(r.turnTimeMs)+'</span></div>'}).join('')}
  if(st.checkpoints.length)h+='<h2>VICTORY POINTS</h2>'+vpChart(st)+'<div class="scroll"><table><tr><th>PLAYER</th>'+st.checkpoints.map(function(c){return '<th>'+(c.final?'FINAL':'C'+c.conflict)+'</th>'}).join('')+'</tr>'+st.seats.map(function(s){return '<tr><td>'+dot(s.seat)+esc(s.name)+'</td>'+st.checkpoints.map(function(c){var v=c.victoryPoints[s.seat];return '<td>'+(v==null?'–':v)+'</td>'}).join('')+'</tr>'}).join('')+'</table></div>';
  return h}
-// Points only exist at the checkpoints (conflicts 5, 9, 10), so the line starts from zero at
+// Points only exist where they were saved, so the line starts from the opening scores before
 // the first conflict and joins what was recorded. Drawn inline: the panel may be on a hotspot
 // with no internet, so there is no chart library to fetch.
 function vpChart(st){
- var W=320,H=150,L=24,R=10,T=10,B=22,pts=[{conflict:0,victoryPoints:{}}].concat(st.checkpoints),max=4;
+ var W=320,H=150,L=24,R=10,T=10,B=22,pts=[{conflict:0,victoryPoints:st.teams?{'light-blue':4,grey:4,blue:1,red:1,green:1,yellow:1}:{}}].concat(st.checkpoints),max=4;
  st.checkpoints.forEach(function(c){for(var k in c.victoryPoints)max=Math.max(max,c.victoryPoints[k])});max=Math.ceil((max+1)/2)*2;
  function x(c){return L+(W-L-R)*c/10}function y(v){return T+(H-T-B)*(1-v/max)}
  var g='';for(var v=0;v<=max;v+=2)g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="#3b1b0a"/><text x="'+(L-6)+'" y="'+(y(v)+3)+'" fill="#8a3a0a" font-size="9" text-anchor="end">'+v+'</text>';

@@ -325,7 +325,7 @@ class DuneSpeechTest {
             }
             (1..10).forEach { add("dune_conflict_%02d.wav".format(it)) }
             (1..6).forEach { add(duneHourlyCueFilename(it)) }
-            addAll(listOf(DUNE_PHRASE_TURN, DUNE_PHRASE_ALREADY_REVEALED, DUNE_PHRASE_FIRST_PLAYER,
+            addAll(listOf(DUNE_PHRASE_TURN, DUNE_PHRASE_REVEALED, DUNE_PHRASE_ALREADY_REVEALED, DUNE_PHRASE_FIRST_PLAYER,
                 DUNE_PHRASE_TURN_RESTORED, "dune_timer_paused", "dune_game_resumed"))
         }
         val silent = names.filter { duneSpeechFor(it) == null }

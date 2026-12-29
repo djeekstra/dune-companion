@@ -19,10 +19,12 @@ fun duneSpeechFor(clipName: String): String? {
         // Said flat, like the nine before it: the round is news, the finality needs no shout.
         return if (round == 10) "Final round." else "Round $round."
     }
+    Regex("dune_round_restored_(\\d+)").matchEntire(base)?.let { return "Back to round ${it.groupValues[1].toInt()}." }
     Regex("dune_phrase_points_(\\d+)").matchEntire(base)?.let {
         val points = it.groupValues[1].toInt()
         return if (points == 1) "has one point." else "has $points points."
     }
+    Regex("dune_timer_(\\d+)").matchEntire(base)?.let { return "${it.groupValues[1]} minutes." }
     Regex("dune_game_hour_(\\d)").matchEntire(base)?.let {
         val hours = it.groupValues[1].toInt()
         return if (hours == 1) "One hour played." else "$hours hours played."
@@ -36,6 +38,16 @@ fun duneSpeechFor(clipName: String): String? {
     return null
 }
 
+/**
+ * Respells what the phone's voice gets wrong. Applied to everything just before it is spoken, so
+ * it covers typed names too, and nothing on screen changes.
+ * Picked by ear on a Pixel 4a: "Moo-ahd" was read out as the letters A, H, D.
+ */
+fun dunePronounced(text: String): String = MUADDIB.replace(text, "Mooah Deeb")
+
+// With a straight or curly apostrophe, a space, or nothing.
+private val MUADDIB = Regex("\\bmuad['’‘ ]?dib\\b", RegexOption.IGNORE_CASE)
+
 private fun colourLine(base: String, prefix: String): String? =
     base.removePrefix(prefix).takeIf { base.startsWith(prefix) }
         ?.let(DunePlayerColor::fromWireName)
@@ -45,6 +57,7 @@ private fun colourLine(base: String, prefix: String): String? =
 
 private val FIXED_LINES = mapOf(
     "dune_phrase_turn" to "has the turn.",
+    "dune_phrase_revealed" to "has revealed.",
     "dune_phrase_already_revealed" to "has already revealed.",
     "dune_phrase_first_player" to "is first player.",
     "dune_phrase_turn_restored" to "still has the turn.",
@@ -52,6 +65,12 @@ private val FIXED_LINES = mapOf(
     "dune_collect_rewards" to "Collect your rewards.",
     "dune_phase_makers" to "Makers.",
     "dune_phase_recall" to "Recall.",
+    "dune_confirm_agent" to "Confirmation required.",
+    "dune_phrase_extra_agent" to "deploys an extra agent.",
+    "dune_team_fremen" to "Fremen",
+    "dune_team_imperium" to "Imperium",
+    "dune_winner_fremen" to "The Fremen win!",
+    "dune_winner_imperium" to "The Imperium wins!",
     "dune_timer_five" to "Five minutes.",
     "dune_timer_seven" to "Seven minutes.",
     "dune_timer_ten" to "Ten minutes.",

@@ -38,6 +38,9 @@ import io.github.deepakgsingh.dunecompanion.advanceDunePhase
 import io.github.deepakgsingh.dunecompanion.clipFile
 import io.github.deepakgsingh.dunecompanion.duneGameElapsedMs
 import io.github.deepakgsingh.dunecompanion.duneHourlyCueFilename
+import io.github.deepakgsingh.dunecompanion.duneOvertimeCall
+import io.github.deepakgsingh.dunecompanion.duneOvertimeClips
+import io.github.deepakgsingh.dunecompanion.dunePronounced
 import io.github.deepakgsingh.dunecompanion.duneSpeechFor
 import io.github.deepakgsingh.dunecompanion.duneTimerClips
 import io.github.deepakgsingh.dunecompanion.duneTone
@@ -134,7 +137,7 @@ class StewardService : Service() {
             Steward.dune.drop(1).collect { session ->
                 duneStore.save(session)
                 // A game joins the history the moment it has a winner. Idempotent per game.
-                if (session.winner != null) historyStore.appendIfNew(duneHistoryJson(session))
+                if (session.hasWinner) historyStore.appendIfNew(duneHistoryJson(session))
             }
         }
         scope.launch { runDubblegStatsSync(dubblegConnection, shareStore, historyStore) }
@@ -173,14 +176,14 @@ class StewardService : Service() {
 
     private suspend fun watchDuneTurnTimer() {
         while (currentCoroutineContext().isActive) {
-            var session = Steward.dune.value
-            if (session.active && !session.showingWinner && !session.paused && session.gameStartedAtMs > 0L) {
-                val elapsedHours = (duneGameElapsedMs(session, System.currentTimeMillis()) / 3_600_000L).toInt()
-                if (elapsedHours > session.hourlyGameCueCount) {
-                    session = session.copy(hourlyGameCueCount = elapsedHours)
-                    Steward.postDune(session)
-                    Steward.emitAudioClips(listOf(ClipSpec(duneHourlyCueFilename(elapsedHours), boostMillibels = 600)))
-                }
+            // Read and marked under the lock, or a turn ended in between would be put back.
+            val session = withDuneLock {
+                val current = Steward.dune.value
+                if (!current.active || current.showingWinner || current.paused || current.gameStartedAtMs <= 0L) return@withDuneLock current
+                val elapsedHours = (duneGameElapsedMs(current, System.currentTimeMillis()) / 3_600_000L).toInt()
+                if (elapsedHours <= current.hourlyGameCueCount) return@withDuneLock current
+                Steward.emitAudioClips(listOf(ClipSpec(duneHourlyCueFilename(elapsedHours), boostMillibels = 600)))
+                current.copy(hourlyGameCueCount = elapsedHours).also { Steward.postDune(it) }
             }
             if (
                 session.active && !session.showingWinner && session.phase == DunePhase.TURNS &&
@@ -192,7 +195,13 @@ class StewardService : Service() {
                     // must not be overwritten by a stale session carrying the warning flag.
                     val current = Steward.dune.value
                     if (current.turnStartedAtMs != session.turnStartedAtMs) return@withDuneLock
+                    val overtime = duneOvertimeCall(current, elapsed)
                     when {
+                        overtime != null -> {
+                            Steward.postDune(markDuneTimerWarning(current, fiveMinutes = true, sevenMinutes = true, tenMinutes = true)
+                                .copy(overtimeCallMinutes = overtime))
+                            Steward.emitAudioClips(duneOvertimeClips(overtime))
+                        }
                         elapsed >= Config.DUNE_TIMER_TEN_MINUTES_MS && !current.tenMinuteWarningPlayed -> {
                             Steward.postDune(markDuneTimerWarning(current, fiveMinutes = true, sevenMinutes = true, tenMinutes = true))
                             Steward.emitAudioClips(duneTimerClips(DuneTimerMark.TEN))
@@ -332,7 +341,7 @@ class StewardService : Service() {
     private fun resolve(spec: ClipSpec): Resolved? {
         spec.candidates.firstNotNullOfOrNull { clipFile(clipsDir, it) }?.let { return Resolved.Clip(spec, it) }
         duneTone(spec.name)?.let { return Resolved.Tone(it) }
-        val text = spec.speech ?: duneSpeechFor(spec.name)
+        val text = (spec.speech ?: duneSpeechFor(spec.name))?.let(::dunePronounced)
         return text?.let { Resolved.Speech(it) }
     }
 

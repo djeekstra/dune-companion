@@ -13,7 +13,7 @@ have no analytics, no referrer and no cache. The phone verifies the credential u
 `scope: "casual-history:write"`. Existing Rabbit authorization is unchanged. Scoped credentials
 are accepted only by this connection endpoint and `POST /api/casual/history`.
 
-Choose CONNECT DUBBLEG in the browser panel's game setup to open credential entry on the
+Choose SHARE STATS ONLINE, then ENTER CODE ON DISPLAY PHONE, in the browser panel's game setup to open credential entry on the
 display phone. The QR screen has no connection controls. The app encrypts
 it with an Android Keystore AES-GCM key in private preferences; backups are disabled. Neither
 the browser panel nor JSON exports return it. Uploads use the fixed HTTPS DubbleG origin;

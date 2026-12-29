@@ -39,7 +39,8 @@ fun duneGameStats(record: JSONObject): JSONObject {
             .put("averageMs", average(ownMs, own.size))
             .put("longestMs", own.maxOfOrNull { it.durationMs } ?: 0L)
             .put("victoryPoints", finalPoints?.takeIf { it.has(seat) }?.optInt(seat) ?: JSONObject.NULL)
-            .put("winner", seat == winner)
+            .put("team", player.optString("team"))
+            .put("winner", player.won(winner))
     }.sortedByDescending { it.optLong("totalMs") }
 
     val kinds = listOf(DuneTurnKind.AGENT, DuneTurnKind.REVEAL).map { kind ->
@@ -61,6 +62,15 @@ fun duneGameStats(record: JSONObject): JSONObject {
     }
     val slowestRound = rounds.maxByOrNull { it.optLong("turnTimeMs") }?.optInt("round") ?: 0
 
+    val teamPoints = finalPoints?.takeIf { isDuneTeamRecord(record) }?.let { points ->
+        JSONObject().apply {
+            DuneTeam.entries.forEach { team ->
+                put(team.wireName, players.filter { it.optString("team") == team.wireName }
+                    .sumOf { points.optInt(it.optString("seat")) })
+            }
+        }
+    }
+
     val longest = turns.maxByOrNull { it.durationMs }
     return JSONObject()
         .put("sessionId", record.optString("session_id"))
@@ -69,6 +79,8 @@ fun duneGameStats(record: JSONObject): JSONObject {
         .put("endedAtMs", record.optLong("ended_at_ms"))
         .put("winner", winner)
         .put("winnerName", record.optString("winner_name"))
+        .put("teams", isDuneTeamRecord(record))
+        .put("teamPoints", teamPoints ?: JSONObject.NULL)
         .put("rounds", record.optInt("rounds"))
         .put("gameMs", record.optLong("elapsed_game_ms"))
         .put("turns", turns.size)
@@ -125,7 +137,7 @@ fun duneAllTimeStats(records: List<JSONObject>): JSONObject {
             val tally = rows.getOrPut(key) { NameTally() }
             tally.name = name
             tally.games += 1
-            if (record.optString("winner") == seat) tally.wins += 1
+            if (player.won(record.optString("winner"))) tally.wins += 1
             turns.filter { it.optString("seat") == seat }.forEach {
                 tally.turns += 1
                 tally.turnMs += it.optLong("pause_excluded_duration_ms").coerceAtLeast(0L)
@@ -154,6 +166,13 @@ fun duneAllTimeStats(records: List<JSONObject>): JSONObject {
                 .put("averagePoints", if (tally.scoredGames == 0) JSONObject.NULL else tally.points.toDouble() / tally.scoredGames)
         }))
 }
+
+internal fun isDuneTeamRecord(record: JSONObject): Boolean =
+    record.optJSONArray("players").objects().any { it.optString("team").isNotEmpty() }
+
+// A 3v3 record's winner is a side, and everyone on it won.
+private fun JSONObject.won(winner: String): Boolean =
+    winner.isNotEmpty() && (optString("seat") == winner || optString("team") == winner)
 
 private data class StatTurn(val round: Int, val seat: String, val kind: String, val durationMs: Long)
 

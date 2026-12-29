@@ -40,6 +40,12 @@ object Steward {
     val dune: StateFlow<DuneSession> = _dune.asStateFlow()
     fun postDune(session: DuneSession) { _dune.value = session }
 
+    // "Swordmaster, extra agent, or mistake?" — waiting on an answer. Only meaningful while it
+    // still matches extraDuneAgent(dune): a pause or a panel correction makes it stale.
+    private val _agentConfirmation = MutableStateFlow<DuneAgentConfirmation?>(null)
+    val agentConfirmation: StateFlow<DuneAgentConfirmation?> = _agentConfirmation.asStateFlow()
+    fun postAgentConfirmation(request: DuneAgentConfirmation?) { _agentConfirmation.value = request }
+
     private val _audioRequest = MutableSharedFlow<AudioSequence>(extraBufferCapacity = 64)
     val audioRequest: SharedFlow<AudioSequence> = _audioRequest.asSharedFlow()
     fun emitAudioClips(clips: List<ClipSpec>, bed: ClipSpec? = null) {

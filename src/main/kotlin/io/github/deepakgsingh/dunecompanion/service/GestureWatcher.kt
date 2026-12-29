@@ -9,7 +9,6 @@ import android.util.Log
 import io.github.deepakgsingh.dunecompanion.ClipSpec
 import io.github.deepakgsingh.dunecompanion.DUNE_CUE_BOOST
 import io.github.deepakgsingh.dunecompanion.DUNE_REVEAL_END_CUE
-import io.github.deepakgsingh.dunecompanion.DUNE_TURN_END_CUE
 import io.github.deepakgsingh.dunecompanion.DUNE_TURN_REJECTED_CUE
 import io.github.deepakgsingh.dunecompanion.DuneActionResult
 import io.github.deepakgsingh.dunecompanion.DunePhase
@@ -21,7 +20,6 @@ import io.github.deepakgsingh.dunecompanion.SpinTracker
 import io.github.deepakgsingh.dunecompanion.Steward
 import io.github.deepakgsingh.dunecompanion.advanceDunePhase
 import io.github.deepakgsingh.dunecompanion.claimDuneSpace
-import io.github.deepakgsingh.dunecompanion.endDuneAgentTurn
 import io.github.deepakgsingh.dunecompanion.finishDuneRevealTurn
 import io.github.deepakgsingh.dunecompanion.isSpinFlat
 import io.github.deepakgsingh.dunecompanion.observe
@@ -36,14 +34,16 @@ import kotlin.math.abs
 
 private const val TAG = "DuneTilt"
 
-// TURNS takes both gestures. COMBAT takes only the shake, to mark combat resolved: it is the
-// one phase the automated watcher never advances on its own.
+// TURNS takes both gestures. COMBAT and WAITING take only the shake, to mark combat resolved and
+// to start the next conflict: they are the phases the automated watcher never advances itself.
+private val SHAKE_PHASES = setOf(DunePhase.COMBAT, DunePhase.WAITING)
+
 private fun DuneSession.acceptsSpin(): Boolean =
     active && !showingWinner && phase == DunePhase.TURNS && !paused && currentPlayer != null
 
 private fun DuneSession.acceptsShake(): Boolean =
     active && !showingWinner && !paused &&
-        (phase == DunePhase.COMBAT || (phase == DunePhase.TURNS && currentPlayer != null))
+        (phase in SHAKE_PHASES || (phase == DunePhase.TURNS && currentPlayer != null))
 
 private fun DuneSession.acceptsGestures(): Boolean = acceptsSpin() || acceptsShake()
 
@@ -292,15 +292,8 @@ private class GestureListener(private val hardwareLinear: Boolean) : SensorEvent
     }
 
     fun endAgentTurn(now: Long, source: String) {
-        val outcome = withDuneLock {
-            val previous = Steward.dune.value
-            val result = endDuneAgentTurn(previous, now)
-            if (result is DuneActionResult.Success) {
-                applyDuneResult(result, playCue = false, previous = previous, turnEndCue = DUNE_TURN_END_CUE)
-            }
-            result
-        }
-        when (outcome) {
+        when (val outcome = endOrConfirmAgentTurn(now)) {
+            null -> Log.i(TAG, "$source: no agents left, asked to confirm")
             is DuneActionResult.Success -> {
                 Log.i(TAG, "$source: agent turn ended")
                 if (source == "spin") Steward.updateGestures { it.copy(spins = it.spins + 1) }
@@ -316,14 +309,14 @@ private class GestureListener(private val hardwareLinear: Boolean) : SensorEvent
     fun reveal(now: Long, source: String = "shake") {
         val outcome = withDuneLock {
             val previous = Steward.dune.value
-            // In combat the shake means "combat is resolved".
-            val inCombat = previous.phase == DunePhase.COMBAT
+            // In combat it means "combat is resolved"; after recall, "start the next conflict".
+            val movesPhase = previous.phase in SHAKE_PHASES
             val result =
-                if (inCombat) advanceDunePhase(previous, now)
+                if (movesPhase) advanceDunePhase(previous, now)
                 else finishDuneRevealTurn(previous, now)
             if (result is DuneActionResult.Success) {
                 applyDuneResult(result, previous = previous,
-                    turnEndCue = DUNE_REVEAL_END_CUE.takeUnless { inCombat })
+                    turnEndCue = DUNE_REVEAL_END_CUE.takeUnless { movesPhase })
             }
             result
         }

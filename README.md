@@ -11,7 +11,7 @@ phone opens a browser panel for setup, scoring, corrections and stats.
 
 ## At the table
 
-![Animated guide: double tap or spin for agent, triple tap or shake for reveal and combat, draw S/C/M for claims](docs/media/gestures.gif)
+![Animated guide: double tap or spin for agent, triple tap or shake for reveal, combat and the next round, hold to answer the extra-agent question, draw S/C/M for claims](docs/media/gestures.gif)
 
 *Illustrated gesture guide. [HTML animation source](docs/gesture-demo.html) ·
 [Original promo video](promo/dune-companion-promo-v3.mp4) (shows the earlier controls).*
@@ -37,16 +37,22 @@ and reveal turns, and victory-point checkpoints. These stats stay on the phone a
   - **Spin it a full turn** while it lies face up to end an agent turn. Two half-turns the same
     way also count. It must have been lying still for a second first, so setting it down with a
     twist doesn't count.
-  - **Shake it** in the hand to reveal. During combat, a shake marks combat resolved.
-  - **Double-tap** to end an agent turn; **triple-tap** to finish a reveal or resolve combat.
+  - **Shake it** in the hand to reveal. During combat, a shake marks combat resolved. After
+    recall, it starts the next conflict.
+  - **Double-tap** to end an agent turn; **triple-tap** does the same as a shake.
     The app waits 400 ms after the last tap to distinguish them.
   - Draw **S**, **C** or **M** to claim Swordmaster, High Council or Mentat for the current player.
+- **Extra agents:** ending an agent turn with no agents left asks whether it was the Swordmaster,
+  an extra agent or a mistake. Hold a button on the display to answer, or answer on the panel.
+- **3v3 teams:** the six-player Uprising game, with Muad'Dib and Shaddam opposite each other, nine
+  rounds, team totals, checkpoints after conflicts 5 and 8, and a tiebreak choice at the end.
 - **Voice:** the phone's text-to-speech names whoever has the turn, and calls out phases, turn
-  timers (5, 7 and 10 minutes) and hourly game time. Recorded clips replace any line if
+  timers (5, 7 and 10 minutes, then every 2) and hourly game time. Recorded clips replace any line if
   installed.
 - **Round flow:** rounds 1–10, conflict tiers, and the automatic makers and recall phases.
   - Swordmaster, Mentat and High Council tracking.
-  - Victory-point checkpoints after conflicts 5, 9 and 10.
+  - The game waits after recall, so setting up the next conflict isn't charged to anyone.
+  - Scores can be saved or corrected in any round, not only at the checkpoints.
   - Undo for the last turn and the last round.
 - **Admin panel:** served by the display phone on port 8080 to any browser on the same Wi-Fi,
   or on the display phone's hotspot. The display shows a QR code for it between games.
@@ -79,11 +85,11 @@ adb logcat -s DuneTilt DuneAudio     # gesture and audio logs
 1. Open the app on the display phone and allow notifications.
 2. Scan the QR code with a second phone and start a game from the panel.
 3. Lay the display phone face up on the table.
-4. **Long-press** the display to show the gesture debug overlay. It has sensors, live spin
-   degrees and fire counts, and an exit button.
-5. To close the app, long-press the display and choose **EXIT · KEEP GAME** (clocks pause
-   until resumed from the panel) or **EXIT · END GAME** (tap twice; the game is discarded).
-   **Stop** on the notification keeps the game.
+4. **Long-press** the display during a game for the menu: pause or resume, undo turn, back to
+   the game, or exit. Hold a button until it fills. Live sensor readings are in the panel's **GESTURE DEBUG** section.
+5. To close the app and keep the game, use **Stop** on its notification (clocks pause until
+   resumed from the menu or the panel). To discard the game, long-press the display and hold
+   **EXIT · END GAME**.
 
 Recorded clips are optional. Push them to the app's `files/clips/` directory, named as in
 `DuneSpeech.kt` (for example `dune_phase_combat.wav`).
@@ -104,7 +110,7 @@ off by default; anyone with the link can view the names, scores and timings you 
 ## Status
 
 An early companion tested at the table; gesture changes still need a device playtest.
-The reveal/extra-agent voice reminder remains a [design proposal](docs/voice-reminder-proposal.md).
+3v3 and the extra-agent question have been tested in code but not yet at a table.
 
 Earlier sensor tuning: The gestures were tuned on a Pixel 4a (Android 16):
 

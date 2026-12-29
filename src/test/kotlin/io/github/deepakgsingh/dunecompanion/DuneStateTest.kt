@@ -208,7 +208,7 @@ class DuneStateTest {
     @Test
     fun advanceAndUndoRestoreThePriorRoundClock() {
         val started = successfulStart(colors, DunePlayerColor.BLUE, nowMs = 1_000L)
-        val advanced = (advanceDuneSession(started.copy(phase = DunePhase.RECALL), 5_000L) as DuneActionResult.Success).session
+        val advanced = (advanceDuneSession(started.copy(phase = DunePhase.WAITING), 5_000L) as DuneActionResult.Success).session
         assertEquals(2, advanced.round)
         assertEquals(5_000L, advanced.roundStartedAtMs)
         assertEquals(DunePlayerColor.RED, advanced.currentFirstPlayer)
@@ -276,14 +276,99 @@ class DuneStateTest {
     }
 
     @Test
-    fun endRoundStartsTheNextRoundFromAnyPhase() {
-        val started = successfulStart(colors, DunePlayerColor.BLUE, nowMs = 1_000L)
-        val ended = (endDuneRound(started.copy(phase = DunePhase.COMBAT), 2_000L) as DuneActionResult.Success).session
+    fun endRoundWaitsForTheNextConflictConfirmation() {
+        val started = successfulStart(colors, DunePlayerColor.BLUE)
+        val ended = (endDuneRound(started, 2_000L) as DuneActionResult.Success).session
+        assertEquals(1, ended.round)
+        assertEquals(DunePhase.WAITING, ended.phase)
+        assertNull(ended.currentPlayer)
+        val next = (advanceDunePhase(ended, 60_000L) as DuneActionResult.Success).session
+        assertEquals(2, next.round)
+        assertEquals(DunePlayerColor.RED, next.currentPlayer)
+        assertEquals(60_000L, next.turnStartedAtMs)
+    }
 
-        assertEquals(2, ended.round)
-        assertEquals(DunePhase.TURNS, ended.phase)
-        assertEquals(DunePlayerColor.RED, ended.currentPlayer)
-        assertEquals(2_000L, ended.turnStartedAtMs)
+    @Test
+    fun recallWaitsToStartTheNextConflictClock() {
+        val recall = successfulStart(colors, DunePlayerColor.BLUE).copy(phase = DunePhase.RECALL)
+        val waiting = (advanceDunePhase(recall, 10_000L) as DuneActionResult.Success).session
+        assertEquals(DunePhase.WAITING, waiting.phase)
+        assertNull(duneAutoAdvance(waiting))
+        assertTrue(duneTransitionClips(recall, waiting).isEmpty())
+        val next = (advanceDunePhase(waiting, 90_000L) as DuneActionResult.Success).session
+        assertEquals(90_000L, next.turnStartedAtMs)
+        assertTrue(duneTransitionClips(waiting, next).isNotEmpty())
+    }
+
+    @Test
+    fun aBreakBetweenConflictsCanBePausedAndIsNotGameTime() {
+        val started = successfulStart(colors, DunePlayerColor.BLUE)
+        val waiting = (endDuneRound(started, started.gameStartedAtMs + 1_000L) as DuneActionResult.Success).session
+        val left = duneSessionForExit(waiting, waiting.phaseStartedAtMs)
+        assertTrue(left.paused)
+        assertTrue(advanceDunePhase(left, 9_000_000L) is DuneActionResult.Error)
+        val back = (toggleDunePause(left, waiting.phaseStartedAtMs + 9_000_000L) as DuneActionResult.Success).session
+        assertEquals(1_000L, duneGameElapsedMs(back, waiting.phaseStartedAtMs + 9_000_000L))
+    }
+
+    @Test
+    fun endingAPausedRoundDoesNotCountTheBreak() {
+        val started = successfulStart(colors, DunePlayerColor.BLUE)
+        val from = started.gameStartedAtMs
+        val paused = (toggleDunePause(started, from + 1_000L) as DuneActionResult.Success).session
+        val ended = (endDuneRound(paused, from + 50_000L) as DuneActionResult.Success).session
+        assertFalse(ended.paused)
+        assertEquals(1_000L, duneGameElapsedMs(ended, from + 50_000L))
+    }
+
+    @Test
+    fun extraPlacementConfirmationRespectsSwordmasterAllocation() {
+        val player = DunePlayerColor.BLUE
+        var session = successfulStart(colors, player)
+        repeat(6) { session = (endDuneAgentTurn(session, (it + 1) * 1_000L) as DuneActionResult.Success).session }
+        assertEquals(3, extraDuneAgent(session)?.ordinal)
+        assertEquals(true, extraDuneAgent(session)?.canConfirmSwordmaster)
+        session = (toggleDuneThirdAgent(session, player) as DuneActionResult.Success).session
+        assertNull(extraDuneAgent(session))
+        repeat(3) { session = (endDuneAgentTurn(session, (it + 7) * 1_000L) as DuneActionResult.Success).session }
+        assertEquals(4, extraDuneAgent(session)?.ordinal)
+        assertEquals(false, extraDuneAgent(session)?.canConfirmSwordmaster)
+    }
+
+    @Test
+    fun undoingAConfirmedSwordmasterTakesItBack() {
+        val player = DunePlayerColor.BLUE
+        val before = successfulStart(colors, player).copy(agentTurnsRemaining = colors.associateWith { 0 })
+        val request = extraDuneAgent(before)!!
+        val after = (confirmDuneAgent(before, request, swordmaster = true, nowMs = 5_000L) as DuneActionResult.Success).session
+        assertEquals(setOf(player), after.thirdAgentPlayers)
+        assertEquals(3, duneAgentsPerRound(after, player))
+        // The same answer cannot be given twice.
+        assertTrue(confirmDuneAgent(after, request, swordmaster = true, nowMs = 6_000L) is DuneActionResult.Error)
+        val undone = (undoDuneTurn(after) as DuneActionResult.Success).session
+        assertEquals(before.copy(turnUndo = null), undone.copy(turnUndo = null))
+
+        val extra = (confirmDuneAgent(before, request, swordmaster = false, nowMs = 5_000L) as DuneActionResult.Success).session
+        assertTrue(extra.thirdAgentPlayers.isEmpty())
+        assertEquals(DuneTurnKind.AGENT, extra.turnRecords.single().kind)
+    }
+
+    @Test
+    fun scoresMayBeSavedInAnyRoundAndCorrected() {
+        val points = colors.associateWith { 2 }
+        fun DuneSession.save(points: Map<DunePlayerColor, Int>, final: Boolean = false, winner: DunePlayerColor? = null) =
+            recordDuneScoreCheckpoint(this, points, 2L, final, winner)
+        val early = successfulStart(colors, DunePlayerColor.BLUE).copy(round = 3)
+        val once = (early.save(points) as DuneActionResult.Success).session
+        assertTrue(duneTransitionClips(early, once).isEmpty())
+        val corrected = (once.save(colors.associateWith { 3 }) as DuneActionResult.Success).session
+        assertEquals(3, corrected.scoreCheckpoints.single().victoryPoints[DunePlayerColor.BLUE])
+        assertTrue(corrected.copy(round = 5).save(points) is DuneActionResult.Error)
+        val five = (corrected.copy(round = 5, phase = DunePhase.COMBAT_COMPLETE).save(points) as DuneActionResult.Success).session
+        assertEquals(listOf(3, 5), five.scoreCheckpoints.map { it.conflict })
+        val ended = (five.save(points, final = true, winner = DunePlayerColor.RED) as DuneActionResult.Success).session
+        assertEquals("dune_standings_final.wav", duneTransitionClips(five, ended).first().name)
+        assertEquals(listOf(3, 5), ended.scoreCheckpoints.map { it.conflict })
     }
 
     @Test
@@ -308,7 +393,7 @@ class DuneStateTest {
         session = (toggleDuneThirdAgent(session, DunePlayerColor.RED) as DuneActionResult.Success).session
         assertEquals(3, session.agentTurnsRemaining[DunePlayerColor.RED])
 
-        val next = (advanceDuneSession(session.copy(phase = DunePhase.RECALL), 10L) as DuneActionResult.Success).session
+        val next = (advanceDuneSession(session.copy(phase = DunePhase.WAITING), 10L) as DuneActionResult.Success).session
         assertEquals(3, next.agentTurnsRemaining[DunePlayerColor.RED])
         assertEquals(2, next.agentTurnsRemaining[DunePlayerColor.BLUE])
     }
@@ -321,7 +406,7 @@ class DuneStateTest {
         assertFalse(DunePlayerColor.RED in session.thirdAgentPlayers)
         assertEquals(2, session.agentTurnsRemaining[DunePlayerColor.RED])
 
-        val next = (advanceDuneSession(session.copy(phase = DunePhase.RECALL), 10L) as DuneActionResult.Success).session
+        val next = (advanceDuneSession(session.copy(phase = DunePhase.WAITING), 10L) as DuneActionResult.Success).session
         assertEquals(2, next.agentTurnsRemaining[DunePlayerColor.RED])
     }
 
@@ -367,7 +452,7 @@ class DuneStateTest {
         assertEquals(3, session.agentTurnsRemaining[DunePlayerColor.YELLOW])
 
         // It returns to its board space at the end of the round.
-        val next = (advanceDuneSession(session.copy(phase = DunePhase.RECALL), 10L) as DuneActionResult.Success).session
+        val next = (advanceDuneSession(session.copy(phase = DunePhase.WAITING), 10L) as DuneActionResult.Success).session
         assertNull(next.mentatHolder)
         assertEquals(2, next.agentTurnsRemaining[DunePlayerColor.YELLOW])
     }
@@ -502,7 +587,7 @@ class DuneStateTest {
         assertNull(duneAutoAdvance(rewards.copy(round = 5)))
 
         assertEquals("RECALL", duneAutoAdvance(started.copy(phase = DunePhase.MAKERS))!!.next)
-        assertEquals("ROUND 5", duneAutoAdvance(started.copy(round = 4, phase = DunePhase.RECALL))!!.next)
+        assertEquals("ROUND 5 READY", duneAutoAdvance(started.copy(round = 4, phase = DunePhase.RECALL))!!.next)
         assertNull(duneAutoAdvance(started.copy(round = 10, phase = DunePhase.RECALL)))
     }
 
@@ -649,7 +734,7 @@ class DuneStateTest {
     fun aNewRoundDropsTheTurnUndoFromTheOldOne() {
         var session = successfulStart(colors, DunePlayerColor.BLUE, nowMs = 100L)
         session = (endDuneAgentTurn(session, 200L) as DuneActionResult.Success).session
-        val next = (advanceDuneSession(session.copy(phase = DunePhase.RECALL), 5_000L) as DuneActionResult.Success).session
+        val next = (advanceDuneSession(session.copy(phase = DunePhase.WAITING), 5_000L) as DuneActionResult.Success).session
         // Round two is back in TURNS, which the phase guard accepts — so the record itself has
         // to be gone or undo would drag the table back into round one.
         assertNull(next.turnUndo)
@@ -687,6 +772,28 @@ class DuneStateTest {
         assertEquals(listOf("dune_timer_five.wav"), duneTimerClips(DuneTimerMark.FIVE).map { it.name })
         assertEquals(listOf("dune_timer_seven.wav"), duneTimerClips(DuneTimerMark.SEVEN).map { it.name })
         assertEquals(listOf("dune_timer_ten.wav"), duneTimerClips(DuneTimerMark.TEN).map { it.name })
+    }
+
+    @Test
+    fun aLongTurnIsCalledEveryTwoMinutesAfterTen() {
+        val minute = 60_000L
+        var session = successfulStart(colors, DunePlayerColor.BLUE)
+        val heard = mutableListOf<Int>()
+        // Checked every second, as the service does.
+        for (elapsed in 0L..17 * minute step 1_000L) duneOvertimeCall(session, elapsed)?.let {
+            heard += it
+            session = session.copy(overtimeCallMinutes = it)
+        }
+        assertEquals(listOf(12, 14, 16), heard)
+        assertEquals("12 minutes.", duneSpeechFor(duneOvertimeClips(12).single().name))
+        assertEquals("Ten minutes.", duneSpeechFor("dune_timer_ten.wav"))
+        // The next player starts afresh; undoing that turn does not repeat what was already said.
+        val next = (endDuneAgentTurn(session, 5_000L) as DuneActionResult.Success).session
+        assertEquals(0, next.overtimeCallMinutes)
+        val undone = (undoDuneTurn(next) as DuneActionResult.Success).session
+        assertEquals(16, undone.overtimeCallMinutes)
+        assertNull(duneOvertimeCall(undone, 17 * minute))
+        assertEquals(20, duneOvertimeCall(undone, 21 * minute))
     }
 
     @Test

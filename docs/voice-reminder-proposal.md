@@ -1,5 +1,8 @@
 # Extra-agent reminder — proposal only
 
+**Superseded:** the app now asks when a player ends an agent turn with no agents left, rather than
+reminding them when their turn starts. See "Extra agents" in the README.
+
 No reminder is enabled. A returning turn is not enough evidence: a player may have acquired
 Swordmaster or Mentat without recording it yet, or may simply be taking a reveal turn.
 

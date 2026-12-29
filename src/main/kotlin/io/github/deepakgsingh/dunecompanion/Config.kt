@@ -10,6 +10,8 @@ object Config {
     const val DUNE_TIMER_FIVE_MINUTES_MS = 5 * 60_000L
     const val DUNE_TIMER_PULSE_MS = 7 * 60_000L
     const val DUNE_TIMER_TEN_MINUTES_MS = 10 * 60_000L
+    // After ten minutes the turn is called again this often, for as long as it lasts.
+    const val DUNE_TIMER_REPEAT_MS = 2 * 60_000L
     const val DUNE_AUTOMATED_PHASE_MS = 10_000L
     const val DUNE_COMBAT_TO_MAKERS_DELAY_MS = 15_000L
     const val DUNE_WINNER_TTL_MS = 5 * 60_000L
@@ -73,6 +75,9 @@ object Config {
 
     // Most time allowed between taps of the on-screen triple tap.
     const val TRIPLE_TAP_GAP_MS = 400L
+
+    // How long an answer to "extra agent?" is held, so putting a hand on the phone is not one.
+    const val AGENT_CONFIRM_HOLD_MS = 1_200L
 
     // Letters drawn on the display (S, M, H) to claim a board space. Starting guesses from
     // synthetic strokes in GlyphsTest, to be tuned against DuneGlyph logs at the table.

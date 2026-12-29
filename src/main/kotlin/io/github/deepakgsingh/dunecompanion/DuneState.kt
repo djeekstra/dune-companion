@@ -6,7 +6,10 @@ enum class DunePlayerColor(val wireName: String, val displayName: String) {
     BLUE("blue", "BLUE"),
     GREEN("green", "GREEN"),
     RED("red", "RED"),
-    YELLOW("yellow", "YELLOW");
+    YELLOW("yellow", "YELLOW"),
+    // The two Commanders of a 3v3 game, called by who they are rather than their colour.
+    LIGHT_BLUE("light-blue", "MUAD’DIB"),
+    GREY("grey", "SHADDAM");
 
     companion object {
         fun fromWireName(value: String?): DunePlayerColor? =
@@ -23,7 +26,10 @@ enum class DunePhase(val wireName: String, val displayName: String) {
     COMBAT("combat", "COMBAT"),
     COMBAT_COMPLETE("combat-complete", "COLLECT YOUR REWARDS"),
     MAKERS("makers", "MAKERS"),
-    RECALL("recall", "RECALL");
+    RECALL("recall", "RECALL"),
+    // Nothing runs until the table says it is ready, so setting up the next conflict is never
+    // charged to whoever leads it.
+    WAITING("waiting", "READY FOR NEXT CONFLICT");
 
     companion object {
         fun fromWireName(value: String?): DunePhase? = entries.firstOrNull { it.wireName == value }
@@ -58,6 +64,8 @@ data class DuneSession(
     val fiveMinuteWarningPlayed: Boolean = false,
     val sevenMinuteWarningPlayed: Boolean = false,
     val tenMinuteWarningPlayed: Boolean = false,
+    // The last call past ten minutes on this turn: 12, 14, 16… Zero before any.
+    val overtimeCallMinutes: Int = 0,
     val phaseStartedAtMs: Long = 0L,
     val gameStartedAtMs: Long = 0L,
     // Stable identity for the public live session. gameStartedAtMs is shifted when a pause
@@ -75,6 +83,8 @@ data class DuneSession(
     // Consent for this game only, pinned to the connected stats phone at setup.
     val statsDeviceId: String? = null,
     val winner: DunePlayerColor? = null,
+    // A 3v3 game is won by a side, never by a seat, so exactly one of these two is ever set.
+    val winningTeam: DuneTeam? = null,
     val endedAtMs: Long? = null,
     val winnerEndsAtMs: Long? = null,
 ) {
@@ -89,12 +99,35 @@ data class DuneSession(
     fun seatName(color: DunePlayerColor): String? =
         playerNames[color]?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.joinToString(" & ")
 
+    /** Six seats is always the 3v3 team game. */
+    val teams: Boolean get() = playerColors.size == 6
+
+    val lastRound: Int get() = if (teams) DUNE_TEAM_LAST_ROUND else 10
+
     val conflictTier: ConflictTier
-        get() = when (round) {
-            1 -> ConflictTier.I
-            in 2..6 -> ConflictTier.II
+        get() = when {
+            teams -> if (round <= 5) ConflictTier.II else ConflictTier.III
+            round == 1 -> ConflictTier.I
+            round in 2..6 -> ConflictTier.II
             else -> ConflictTier.III
         }
+
+    /** Victory points everyone has before anything is scored. */
+    val startingPoints: Map<DunePlayerColor, Int>
+        get() = playerColors.associateWith { color ->
+            when {
+                teams -> if (color in DUNE_COMMANDER_TITLES) 4 else 1
+                playerColors.size == 4 -> 1
+                else -> 0
+            }
+        }
+
+    val latestPoints: Map<DunePlayerColor, Int>
+        get() = scoreCheckpoints.maxByOrNull { it.conflict }?.victoryPoints ?: startingPoints
+
+    /** No further round: the last one, or in 3v3 anyone on ten points. */
+    val endgame: Boolean
+        get() = round >= lastRound || (teams && latestPoints.values.any { it >= 10 })
 
     val currentFirstPlayer: DunePlayerColor?
         get() {
@@ -107,11 +140,27 @@ data class DuneSession(
     val turnsComplete: Boolean
         get() = playerColors.isNotEmpty() && revealedPlayers.containsAll(playerColors)
 
-    val showingWinner: Boolean get() = active && winner != null
+    val hasWinner: Boolean get() = winner != null || winningTeam != null
 
+    val showingWinner: Boolean get() = active && hasWinner
+
+    val scoreCheckpointRounds: Set<Int>
+        get() = if (teams) TEAM_SCORE_CHECKPOINT_ROUNDS else SCORE_CHECKPOINT_ROUNDS
+
+    /** The round stops here until the scores are in. A 3v3 round asks but never stops. */
     val checkpointRequired: Boolean
-        get() = phase == DunePhase.COMBAT_COMPLETE && round in SCORE_CHECKPOINT_ROUNDS &&
+        get() = !teams && phase == DunePhase.COMBAT_COMPLETE && round in SCORE_CHECKPOINT_ROUNDS &&
             scoreCheckpoints.none { it.conflict == round }
+
+    /** Scores are wanted now, whether or not the round is waiting for them. */
+    val checkpointDue: Boolean
+        get() = checkpointRequired || teams && phase != DunePhase.TURNS && phase != DunePhase.COMBAT &&
+            (endgame || round in TEAM_SCORE_CHECKPOINT_ROUNDS && scoreCheckpoints.none { it.conflict == round })
+
+    /** One round deep. 3v3 can also discard a round that is already under way. */
+    val roundUndoAvailable: Boolean
+        get() = active && !hasWinner && !paused && round > 1 &&
+            (undoAvailable || teams && previousRoundStartedAtMs != null)
 }
 
 /**
@@ -139,12 +188,16 @@ data class DuneTurnUndo(
     val fiveMinuteWarningPlayed: Boolean,
     val sevenMinuteWarningPlayed: Boolean,
     val tenMinuteWarningPlayed: Boolean,
+    val overtimeCallMinutes: Int = 0,
     // The round-level undo flag, which every turn end clears. Undoing the turn has to give it
     // back or an undone first turn of a round strands the round undo.
     val roundUndoAvailable: Boolean,
     val kind: DuneTurnKind = DuneTurnKind.AGENT,
     val turnRecordId: Long? = null,
     val turnStartedGameElapsedMs: Long = 0L,
+    // The turn end itself claimed the Swordmaster ([confirmDuneAgent]), so undoing it takes that
+    // back too. One claimed separately, on the panel or with a letter, is left alone.
+    val claimedSwordmaster: Boolean = false,
 )
 
 enum class DuneTurnKind(val wireName: String) {
@@ -193,7 +246,7 @@ data class DuneAutoAdvance(val next: String, val startedAtMs: Long, val dueAtMs:
     val durationMs: Long get() = dueAtMs - startedAtMs
 }
 
-/** Null when the phase waits for someone: player turns, combat, a score checkpoint, the end. */
+/** Null when the phase waits for someone: turns, combat, a checkpoint, the next conflict, the end. */
 fun duneAutoAdvance(session: DuneSession): DuneAutoAdvance? {
     if (!session.active || session.showingWinner || session.paused) return null
     val (next, delayMs) = when (session.phase) {
@@ -202,8 +255,8 @@ fun duneAutoAdvance(session: DuneSession): DuneAutoAdvance? {
             else DunePhase.MAKERS.displayName to Config.DUNE_COMBAT_TO_MAKERS_DELAY_MS
         DunePhase.MAKERS -> DunePhase.RECALL.displayName to Config.DUNE_AUTOMATED_PHASE_MS
         DunePhase.RECALL ->
-            if (session.round >= 10) return null
-            else "ROUND ${session.round + 1}" to Config.DUNE_AUTOMATED_PHASE_MS
+            if (session.endgame) return null
+            else "ROUND ${session.round + 1} READY" to Config.DUNE_AUTOMATED_PHASE_MS
         else -> return null
     }
     return DuneAutoAdvance(next, session.phaseStartedAtMs, session.phaseStartedAtMs + delayMs)
@@ -224,21 +277,19 @@ fun startDuneSession(
     playerNames: Map<DunePlayerColor, List<String>> = emptyMap(),
     testMode: Boolean = false,
 ): DuneActionResult {
-    if (colors.size !in 3..4) return DuneActionResult.Error("choose three or four player colors")
+    if (colors.size !in 3..4 && colors.size != 6) return DuneActionResult.Error("choose three, four or six players")
     if (colors.distinct().size != colors.size) return DuneActionResult.Error("player colors must be unique")
+    if (colors.size == 6) {
+        if (!validDuneTeamSeats(colors)) return DuneActionResult.Error("3v3 seats Muad’Dib first and Shaddam opposite")
+    } else if (colors.any { it in DUNE_COMMANDER_TITLES }) {
+        return DuneActionResult.Error("Commanders only play in 3v3")
+    }
     if (first !in colors) return DuneActionResult.Error("first player must be an active color")
     return DuneActionResult.Success(
         DuneSession(
             active = true,
             playerColors = colors,
-            playerNames = playerNames
-                .mapValues { (_, names) ->
-                    names.map { it.trim().take(MAX_PLAYER_NAME_LENGTH) }
-                        .filter { it.isNotEmpty() }
-                        .distinct()
-                }
-                .filterKeys { it in colors }
-                .filterValues { it.isNotEmpty() },
+            playerNames = cleanDuneNames(playerNames, colors),
             startingFirstPlayer = first,
             round = 1,
             phase = DunePhase.TURNS,
@@ -281,6 +332,7 @@ private fun withNextTurn(
         fiveMinuteWarningPlayed = false,
         sevenMinuteWarningPlayed = false,
         tenMinuteWarningPlayed = false,
+        overtimeCallMinutes = 0,
         undoAvailable = false,
         turnUndo = undo.copy(turnRecordId = recordId),
     )
@@ -324,6 +376,7 @@ private fun turnUndoFor(
     fiveMinuteWarningPlayed = session.fiveMinuteWarningPlayed,
     sevenMinuteWarningPlayed = session.sevenMinuteWarningPlayed,
     tenMinuteWarningPlayed = session.tenMinuteWarningPlayed,
+    overtimeCallMinutes = session.overtimeCallMinutes,
     roundUndoAvailable = session.undoAvailable,
     kind = kind,
     turnStartedGameElapsedMs = session.turnStartedGameElapsedMs,
@@ -347,6 +400,61 @@ fun endDuneAgentTurn(session: DuneSession, nowMs: Long): DuneActionResult {
     )
     val undo = turnUndoFor(session, current, agentsSpent = spent, revealed = false, kind = DuneTurnKind.AGENT)
     return DuneActionResult.Success(withNextTurn(updated, current, nowMs, undo))
+}
+
+/**
+ * An agent turn past what the seat is known to have, which the table is asked about.
+ *
+ * Also the identity of the question: it is answered only while the same turn is still open.
+ */
+data class DuneAgentConfirmation(
+    val gameStartedAtMs: Long,
+    val round: Int,
+    val turnStartedAtMs: Long,
+    val player: DunePlayerColor,
+    val ordinal: Int,
+    val canConfirmSwordmaster: Boolean,
+)
+
+/** Null while the player still has an agent to place, or nobody has the turn. */
+fun extraDuneAgent(session: DuneSession): DuneAgentConfirmation? {
+    if (!session.active || session.paused || session.showingWinner || session.phase != DunePhase.TURNS) return null
+    val player = session.currentPlayer ?: return null
+    if ((session.agentTurnsRemaining[player] ?: return null) > 0) return null
+    val placed = session.turnRecords.count {
+        it.round == session.round && it.seat == player && it.kind == DuneTurnKind.AGENT
+    }
+    return DuneAgentConfirmation(
+        gameStartedAtMs = session.liveSessionStartedAtMs,
+        round = session.round,
+        turnStartedAtMs = session.turnStartedAtMs,
+        player = player,
+        ordinal = placed + 1,
+        // Nobody can reach the Swordmaster in the first round of a 3v3 game.
+        canConfirmSwordmaster = player !in session.thirdAgentPlayers && !(session.teams && session.round == 1),
+    )
+}
+
+/** Ends the turn [request] asked about, as a newly claimed Swordmaster or as a one-off extra agent. */
+fun confirmDuneAgent(
+    session: DuneSession,
+    request: DuneAgentConfirmation,
+    swordmaster: Boolean,
+    nowMs: Long,
+): DuneActionResult {
+    if (extraDuneAgent(session) != request) return DuneActionResult.Error("the turn has already moved on")
+    if (!swordmaster) return endDuneAgentTurn(session, nowMs)
+    if (!request.canConfirmSwordmaster) return DuneActionResult.Error("the swordmaster is not available")
+    val claimed = when (val result = toggleDuneThirdAgent(session, request.player)) {
+        is DuneActionResult.Error -> return result
+        is DuneActionResult.Success -> result.session
+    }
+    return when (val ended = endDuneAgentTurn(claimed, nowMs)) {
+        is DuneActionResult.Error -> ended
+        is DuneActionResult.Success -> DuneActionResult.Success(
+            ended.session.copy(turnUndo = ended.session.turnUndo?.copy(claimedSwordmaster = true))
+        )
+    }
 }
 
 // Agents a player starts a round with. The Mentat is deliberately absent: it is claimed
@@ -383,6 +491,7 @@ fun toggleDuneThirdAgent(session: DuneSession, player: DunePlayerColor): DuneAct
 // Toggling the holder releases it; the host corrects a wrong pick by releasing first.
 fun toggleDuneMentat(session: DuneSession, player: DunePlayerColor): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active game")
+    if (session.teams) return DuneActionResult.Error("the mentat is not tracked in 3v3")
     if (session.paused) return DuneActionResult.Error("game is paused")
     if (player !in session.playerColors) return DuneActionResult.Error("player must be active")
     val holder = session.mentatHolder
@@ -443,23 +552,39 @@ fun recordDuneScoreCheckpoint(
     nowMs: Long,
     final: Boolean = false,
     winner: DunePlayerColor? = null,
+    tiebreak: DuneTeam? = null,
 ): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active game")
     if (victoryPoints.keys != session.playerColors.toSet()) return DuneActionResult.Error("enter victory points for every player")
     if (victoryPoints.values.any { it !in 0..20 }) return DuneActionResult.Error("victory points must be between 0 and 20")
-    if (session.scoreCheckpoints.any { it.conflict == session.round }) return DuneActionResult.Error("this checkpoint is already recorded")
-    val isFinal = final || session.round >= 10
-    if (!isFinal && session.round !in SCORE_CHECKPOINT_ROUNDS) return DuneActionResult.Error("scores are not due this round")
-    if (isFinal && winner !in session.playerColors) return DuneActionResult.Error("choose the winner")
-    val checkpoint = DuneScoreCheckpoint(session.round, nowMs, victoryPoints, isFinal, winner)
+    // A 3v3 game ends when the host says so: a last round's scores can still change on intrigue.
+    val isFinal = final || (!session.teams && session.round >= 10)
+    // Any round's scores may be saved, and saved again to correct them. A checkpoint round's are
+    // read out to the table, so those wait until its combat has been settled.
+    if (!isFinal && session.round in session.scoreCheckpointRounds &&
+        session.phase in setOf(DunePhase.TURNS, DunePhase.COMBAT)
+    ) return DuneActionResult.Error("save this round's scores after combat")
+    if (isFinal && !session.teams && winner !in session.playerColors) return DuneActionResult.Error("choose the winner")
+    val winningTeam = if (isFinal && session.teams) {
+        session.leadingTeam(victoryPoints) ?: tiebreak
+            ?: return DuneActionResult.Error("choose the team that won the tiebreak")
+    } else null
+    val seatWinner = winner.takeUnless { session.teams }
+    val checkpoint = DuneScoreCheckpoint(session.round, nowMs, victoryPoints, isFinal, seatWinner)
+    val saved = session.copy(
+        scoreCheckpoints = session.scoreCheckpoints.filterNot { it.conflict == session.round } + checkpoint,
+        winner = seatWinner.takeIf { isFinal },
+        winningTeam = winningTeam,
+        endedAtMs = nowMs.takeIf { isFinal },
+        winnerEndsAtMs = (nowMs + Config.DUNE_WINNER_TTL_MS).takeIf { isFinal },
+        undoAvailable = !isFinal && session.undoAvailable,
+    )
+    // Scores saved while waiting can turn out to have ended the game, so there is no next
+    // conflict to wait for.
     return DuneActionResult.Success(
-        session.copy(
-            scoreCheckpoints = session.scoreCheckpoints + checkpoint,
-            winner = winner.takeIf { isFinal },
-            endedAtMs = nowMs.takeIf { isFinal },
-            winnerEndsAtMs = (nowMs + Config.DUNE_WINNER_TTL_MS).takeIf { isFinal },
-            undoAvailable = false.takeIf { isFinal } ?: session.undoAvailable,
-        )
+        if (!isFinal && session.phase == DunePhase.WAITING && saved.endgame) {
+            saved.copy(phase = DunePhase.RECALL, phaseStartedAtMs = nowMs, paused = false, pausedAtMs = null)
+        } else saved
     )
 }
 
@@ -489,6 +614,7 @@ fun finishDuneRevealTurn(session: DuneSession, nowMs: Long): DuneActionResult {
                 fiveMinuteWarningPlayed = false,
                 sevenMinuteWarningPlayed = false,
                 tenMinuteWarningPlayed = false,
+                overtimeCallMinutes = 0,
                 phaseStartedAtMs = nowMs,
                 undoAvailable = false,
                 // Kept across the move into COMBAT on purpose: the reveal that completes the
@@ -527,14 +653,19 @@ fun undoDuneTurn(session: DuneSession): DuneActionResult {
             currentPlayer = undo.player,
             revealedPlayers = if (undo.revealed) session.revealedPlayers - undo.player
                 else session.revealedPlayers,
+            thirdAgentPlayers = if (undo.claimedSwordmaster) session.thirdAgentPlayers - undo.player
+                else session.thirdAgentPlayers,
+            // The agent a claimed Swordmaster brought goes back with it, so there is none to return.
             agentTurnsRemaining = session.agentTurnsRemaining +
-                (undo.player to (session.agentTurnsRemaining[undo.player] ?: 0) + undo.agentsSpent),
+                (undo.player to (session.agentTurnsRemaining[undo.player] ?: 0) +
+                    if (undo.claimedSwordmaster) 0 else undo.agentsSpent),
             turnStartedAtMs = undo.turnStartedAtMs,
             turnStartedGameElapsedMs = undo.turnStartedGameElapsedMs,
             phaseStartedAtMs = undo.phaseStartedAtMs,
             fiveMinuteWarningPlayed = undo.fiveMinuteWarningPlayed,
             sevenMinuteWarningPlayed = undo.sevenMinuteWarningPlayed,
             tenMinuteWarningPlayed = undo.tenMinuteWarningPlayed,
+            overtimeCallMinutes = undo.overtimeCallMinutes,
             undoAvailable = undo.roundUndoAvailable,
             turnUndo = null,
             turnRecords = undo.turnRecordId?.let { id -> session.turnRecords.filterNot { it.id == id } }
@@ -567,15 +698,30 @@ fun advanceDunePhase(session: DuneSession, nowMs: Long): DuneActionResult {
             }
         }
         DunePhase.MAKERS -> DuneActionResult.Success(session.copy(phase = DunePhase.RECALL, phaseStartedAtMs = nowMs))
-        DunePhase.RECALL -> advanceDuneSession(session, nowMs)
+        DunePhase.RECALL -> waitForNextDuneConflict(session, nowMs)
+        DunePhase.WAITING -> advanceDuneSession(session, nowMs)
     }
+}
+
+private const val NO_NEXT_ROUND = "no more rounds: enter the final scores"
+
+private fun waitForNextDuneConflict(session: DuneSession, nowMs: Long): DuneActionResult {
+    if (session.endgame) return DuneActionResult.Error(NO_NEXT_ROUND)
+    return DuneActionResult.Success(session.copy(
+        phase = DunePhase.WAITING,
+        phaseStartedAtMs = nowMs,
+        currentPlayer = null,
+        turnStartedAtMs = 0L,
+        turnStartedGameElapsedMs = 0L,
+        turnUndo = null,
+    ))
 }
 
 fun advanceDuneSession(session: DuneSession, nowMs: Long): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active round")
     if (session.paused) return DuneActionResult.Error("game is paused")
-    if (session.phase != DunePhase.RECALL) return DuneActionResult.Error("finish the recall phase first")
-    if (session.round >= 10) return DuneActionResult.Error("round ten is the final round")
+    if (session.phase != DunePhase.WAITING) return DuneActionResult.Error("wait until recall is complete")
+    if (session.endgame) return DuneActionResult.Error(NO_NEXT_ROUND)
     val nextRound = session.round + 1
     val first = session.copy(round = nextRound).currentFirstPlayer
     return DuneActionResult.Success(
@@ -594,6 +740,7 @@ fun advanceDuneSession(session: DuneSession, nowMs: Long): DuneActionResult {
             fiveMinuteWarningPlayed = false,
             sevenMinuteWarningPlayed = false,
             tenMinuteWarningPlayed = false,
+            overtimeCallMinutes = 0,
             phaseStartedAtMs = nowMs,
             previousRoundStartedAtMs = session.roundStartedAtMs,
             roundStartedAtMs = nowMs,
@@ -607,10 +754,17 @@ fun advanceDuneSession(session: DuneSession, nowMs: Long): DuneActionResult {
 
 fun undoDuneRound(session: DuneSession): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active round")
-    if (!session.undoAvailable || session.round <= 1) return DuneActionResult.Error("nothing to undo")
+    // Only a running turn can be resumed, so a pause carried back into recall would be stuck.
+    if (session.paused) return DuneActionResult.Error("game is paused")
+    if (!session.roundUndoAvailable) return DuneActionResult.Error("nothing to undo")
     val priorRound = session.round - 1
+    // A 3v3 round can be discarded part-played, so what it recorded goes with it.
+    val kept = if (!session.teams) session else session.copy(
+        scoreCheckpoints = session.scoreCheckpoints.filter { it.conflict <= priorRound },
+        turnRecords = session.turnRecords.filter { it.round <= priorRound },
+    )
     return DuneActionResult.Success(
-        session.copy(
+        kept.copy(
             round = priorRound,
             phase = DunePhase.RECALL,
             currentPlayer = null,
@@ -620,6 +774,7 @@ fun undoDuneRound(session: DuneSession): DuneActionResult {
             fiveMinuteWarningPlayed = false,
             sevenMinuteWarningPlayed = false,
             tenMinuteWarningPlayed = false,
+            overtimeCallMinutes = 0,
             phaseStartedAtMs = session.previousRoundStartedAtMs ?: session.roundStartedAtMs,
             roundStartedAtMs = session.previousRoundStartedAtMs ?: session.roundStartedAtMs,
             previousRoundStartedAtMs = null,
@@ -631,20 +786,18 @@ fun undoDuneRound(session: DuneSession): DuneActionResult {
 
 fun endDuneRound(session: DuneSession, nowMs: Long): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active round")
-    if (session.round >= 10) return DuneActionResult.Error("round ten is the final round")
-    return advanceDuneSession(
-        session.copy(
-            phase = DunePhase.RECALL,
-            paused = false,
-            pausedAtMs = null,
-        ),
-        nowMs,
-    )
+    if (session.phase == DunePhase.WAITING) return DuneActionResult.Error("already waiting for the next conflict")
+    // Resumed properly rather than just unflagged, or the break would count as game time.
+    val running = if (!session.paused) session
+        else (toggleDunePause(session, nowMs) as? DuneActionResult.Success)?.session ?: session
+    return waitForNextDuneConflict(running, nowMs)
 }
 
 fun toggleDunePause(session: DuneSession, nowMs: Long): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active game")
-    if (session.phase != DunePhase.TURNS || session.currentPlayer == null) {
+    // Waiting for the next conflict is where a table takes its break, so that can be paused too.
+    val pausable = session.phase == DunePhase.WAITING || session.phase == DunePhase.TURNS && session.currentPlayer != null
+    if (!pausable) {
         return DuneActionResult.Error("the player timer is not active")
     }
     if (!session.paused) {
@@ -671,7 +824,7 @@ fun toggleDunePause(session: DuneSession, nowMs: Long): DuneActionResult {
  *
  * Every clock runs off wall-clock timestamps, so without this a closed app kept charging the
  * time it was shut to whoever had the turn, and reopening it looked as if it had never stopped.
- * Only player turns can be paused, because only they can be resumed from the panel; a phase
+ * Only player turns and the wait for the next conflict can be paused and resumed; a phase
  * that runs by itself just carries on when the app comes back.
  */
 fun duneSessionForExit(session: DuneSession, nowMs: Long): DuneSession =
@@ -690,6 +843,27 @@ fun markDuneTimerWarning(
         tenMinuteWarningPlayed = session.tenMinuteWarningPlayed || tenMinutes,
     )
 
+/** Corrects who is sitting where, in the turns already played as well as the ones to come. */
+fun renameDunePlayers(session: DuneSession, names: Map<DunePlayerColor, List<String>>): DuneActionResult {
+    if (!session.active || session.showingWinner) return DuneActionResult.Error("no active game")
+    val renamed = session.copy(playerNames = cleanDuneNames(names, session.playerColors))
+    return DuneActionResult.Success(renamed.copy(
+        turnRecords = renamed.turnRecords.map {
+            it.copy(seatName = renamed.seatName(it.seat) ?: it.seat.displayName)
+        },
+    ))
+}
+
+private fun cleanDuneNames(
+    names: Map<DunePlayerColor, List<String>>,
+    colors: List<DunePlayerColor>,
+): Map<DunePlayerColor, List<String>> = names
+    .filterKeys { it in colors }
+    .mapValues { (_, seat) ->
+        seat.map { it.trim().take(MAX_PLAYER_NAME_LENGTH) }.filter { it.isNotEmpty() }.distinct()
+    }
+    .filterValues { it.isNotEmpty() }
+
 fun endDuneSession(
     session: DuneSession,
     winner: DunePlayerColor,
@@ -697,6 +871,7 @@ fun endDuneSession(
     winnerDurationMs: Long,
 ): DuneActionResult {
     if (!session.active || session.showingWinner) return DuneActionResult.Error("no active game")
+    if (session.teams) return DuneActionResult.Error("enter the final scores to decide a 3v3 game")
     if (winner !in session.playerColors) return DuneActionResult.Error("winner must be an active color")
     return DuneActionResult.Success(
         session.copy(
@@ -757,6 +932,16 @@ fun duneNameClip(
     // Filtered once, so `typed` and `people` stay index-aligned: the name spoken when no clip
     // is installed is whatever the host typed for the person the draw picked.
     val typed = session.playerNames[color].orEmpty().filter { duneNameSlugs(it).isNotEmpty() }
+    // A Commander is mostly called by title: whose seat it is matters more than who sits there.
+    DUNE_COMMANDER_TITLES[color]?.takeIf { typed.isEmpty() || random.nextInt(3) < 2 }?.let { titles ->
+        val (slug, spokenTitle) = titles.random(random)
+        return ClipSpec(
+            name = "dune_name_$slug.wav",
+            boostMillibels = DUNE_CUE_BOOST,
+            alternatives = titles.map { it.first }.filter { it != slug }.map { "dune_name_$it.wav" },
+            speech = spokenTitle,
+        )
+    }
     val people = typed.map(::duneNameSlugs)
     val chosen = people.indices.randomOrNull(random)
     val person = chosen?.let { people[it] }.orEmpty()
@@ -771,6 +956,13 @@ fun duneNameClip(
         speech = chosen?.let { typed[it] } ?: color.displayName.lowercase(),
     )
 }
+
+/** "Nina" + "has revealed." — said as it happens, before who is next. */
+fun duneRevealedClips(session: DuneSession, color: DunePlayerColor): List<ClipSpec> =
+    listOf(
+        duneNameClip(session, color),
+        ClipSpec(DUNE_PHRASE_REVEALED, DUNE_CUE_BOOST),
+    )
 
 /** "Nina" + "has already revealed." */
 fun duneAlreadyRevealedClips(session: DuneSession, color: DunePlayerColor): List<ClipSpec> =
@@ -804,10 +996,25 @@ fun duneTurnRestoredClips(session: DuneSession, color: DunePlayerColor): List<Cl
         ClipSpec(DUNE_PHRASE_TURN_RESTORED, DUNE_CUE_BOOST),
     )
 
+/** "Back to round 2." — said for undoing the round that follows it. */
+fun duneRoundRestoredClips(undone: DuneSession): List<ClipSpec> =
+    listOf(ClipSpec("dune_round_restored_%02d.wav".format(undone.round - 1), DUNE_CUE_BOOST))
+
 /** A turn-timer nag: the elapsed-time clip. */
 fun duneTimerClips(elapsed: DuneTimerMark): List<ClipSpec> = buildList {
     add(ClipSpec(elapsed.clip, DUNE_CUE_BOOST))
 }
+
+/** The call past ten minutes that is due, or null. Only the latest: one missed is not caught up on. */
+fun duneOvertimeCall(session: DuneSession, elapsedMs: Long): Int? {
+    val step = Config.DUNE_TIMER_REPEAT_MS
+    val latest = (elapsedMs / step * step / 60_000L).toInt()
+    return latest.takeIf {
+        it * 60_000L > Config.DUNE_TIMER_TEN_MINUTES_MS && it > session.overtimeCallMinutes
+    }
+}
+
+fun duneOvertimeClips(minutes: Int): List<ClipSpec> = listOf(ClipSpec("dune_timer_$minutes.wav", DUNE_CUE_BOOST))
 
 enum class DuneTimerMark(val clip: String) {
     FIVE("dune_timer_five.wav"),
@@ -824,7 +1031,7 @@ enum class DuneTimerMark(val clip: String) {
  * starts with the announcement and outlives it.
  */
 fun duneTransitionBed(previous: DuneSession, next: DuneSession): ClipSpec? {
-    if (previous.phase == next.phase || next.winner != null) return null
+    if (previous.phase == next.phase || next.hasWinner) return null
     return when (next.phase) {
         DunePhase.COMBAT -> ClipSpec(DUNE_BED_COMBAT, volume = Config.DUNE_BED_VOLUME)
         DunePhase.COMBAT_COMPLETE -> ClipSpec(DUNE_BED_REWARDS, volume = Config.DUNE_BED_VOLUME)
@@ -837,6 +1044,7 @@ fun duneTransitionBed(previous: DuneSession, next: DuneSession): ClipSpec? {
 const val DUNE_BED_COMBAT = "dune_bed_combat"
 const val DUNE_BED_REWARDS = "dune_bed_rewards"
 
+const val DUNE_PHRASE_REVEALED = "dune_phrase_revealed.wav"
 const val DUNE_PHRASE_ALREADY_REVEALED = "dune_phrase_already_revealed.wav"
 const val DUNE_PHRASE_TURN = "dune_phrase_turn.wav"
 const val DUNE_PHRASE_FIRST_PLAYER = "dune_phrase_first_player.wav"
@@ -863,7 +1071,8 @@ fun duneNameSlugs(name: String?): List<String> {
 fun duneConflictClips(session: DuneSession): List<ClipSpec> {
     val color = session.currentFirstPlayer ?: return emptyList()
     return listOf(
-        ClipSpec("dune_conflict_%02d.wav".format(session.round), DUNE_CUE_BOOST),
+        // Clip ten is the one that says "Final round", whichever round that is.
+        ClipSpec("dune_conflict_%02d.wav".format(if (session.round == session.lastRound) 10 else session.round), DUNE_CUE_BOOST),
         duneNameClip(session, color),
         ClipSpec(DUNE_PHRASE_FIRST_PLAYER, DUNE_CUE_BOOST),
     )
@@ -873,7 +1082,7 @@ fun duneConflictClips(session: DuneSession): List<ClipSpec> {
 const val DUNE_CUE_BOOST = 600
 
 fun dunePhaseCueFilename(phase: DunePhase): String? = when (phase) {
-    DunePhase.TURNS -> null
+    DunePhase.TURNS, DunePhase.WAITING -> null
     DunePhase.COMBAT -> "dune_phase_combat.wav"
     DunePhase.COMBAT_COMPLETE -> "dune_collect_rewards.wav"
     DunePhase.MAKERS -> "dune_phase_makers.wav"
@@ -885,11 +1094,16 @@ fun duneTransitionClips(previous: DuneSession, next: DuneSession): List<ClipSpec
     val newSession = !previous.active && next.active || previous.gameStartedAtMs != next.gameStartedAtMs
     // A score entry is read back before anything else it caused, so the final scores are
     // heard ahead of the winner rather than after the congratulations.
-    if (next.scoreCheckpoints.size > previous.scoreCheckpoints.size) {
-        addAll(duneStandingsClips(next, next.scoreCheckpoints.last()))
+    // Scores saved in between are the host's own bookkeeping and stay silent.
+    val saved = next.scoreCheckpoints.lastOrNull()
+    if (saved != null && saved != previous.scoreCheckpoints.lastOrNull() &&
+        next.scoreCheckpoints.size >= previous.scoreCheckpoints.size &&
+        (saved.final || saved.conflict in next.scoreCheckpointRounds)
+    ) {
+        addAll(duneStandingsClips(next, saved))
     }
     when {
-        next.winner != null -> add(ClipSpec(duneWinnerCueFilename(next.winner), DUNE_CUE_BOOST))
+        next.hasWinner -> duneWinnerClip(next)?.let(::add)
         phaseChanged || newSession ->
             if (next.phase == DunePhase.TURNS) addAll(duneConflictClips(next))
             else {
@@ -903,25 +1117,46 @@ fun duneTransitionClips(previous: DuneSession, next: DuneSession): List<ClipSpec
  * "Halfway point. Update the scores." — said when the round stops for victory points.
  *
  * The round cannot move on until the scores are in, and the only other sign of that is the
- * score card on the panel, which nobody at the table is looking at.
+ * score card on the panel, which nobody at the table is looking at. A 3v3 round carries on, but
+ * asks at the same moment.
  */
 fun duneCheckpointDueClip(session: DuneSession): ClipSpec? =
-    if (session.checkpointRequired) ClipSpec("dune_checkpoint_due_%02d.wav".format(session.round), DUNE_CUE_BOOST)
-    else null
+    if (session.checkpointDue && session.phase == DunePhase.COMBAT_COMPLETE) {
+        ClipSpec("dune_checkpoint_due_%02d.wav".format(checkpointMilestone(session, session.round)), DUNE_CUE_BOOST)
+    } else null
+
+/** Clip numbers name the milestone, not the round: 5 halfway, 9 one conflict to go, 10 the last. */
+private fun checkpointMilestone(session: DuneSession, round: Int): Int = when {
+    !session.teams || round == 5 -> round
+    round == session.lastRound - 1 -> 9
+    else -> 10
+}
 
 /**
- * "At the halfway point," then "Naini" + "has seven points." for every seat, leader first.
+ * "At the halfway point," then "Nina" + "has seven points." for every seat, leader first.
  *
  * Leader first because that is the question the table is asking; ties keep seat order, so the
  * reading is stable rather than reshuffling seats that are level. Each seat is a name spliced
  * onto a whole clause, the same seam as every other named cue, so a new player still costs
  * one clip. A final checkpoint opens with its own line whichever round it lands in, since the
  * game can be called before the tenth conflict.
+ *
+ * 3v3 reads the two sides' totals: six seats would take half a minute, and the sides are what
+ * is being decided.
  */
 fun duneStandingsClips(session: DuneSession, checkpoint: DuneScoreCheckpoint): List<ClipSpec> = buildList {
     val intro = if (checkpoint.final) "dune_standings_final.wav"
-    else "dune_standings_%02d.wav".format(checkpoint.conflict)
+    else "dune_standings_%02d.wav".format(checkpointMilestone(session, checkpoint.conflict))
     add(ClipSpec(intro, DUNE_CUE_BOOST))
+    if (session.teams) {
+        DuneTeam.entries.map { it to session.teamPoints(it, checkpoint.victoryPoints) }
+            .sortedByDescending { it.second }
+            .forEach { (team, points) ->
+                add(ClipSpec("dune_team_${team.wireName}.wav", DUNE_CUE_BOOST))
+                add(ClipSpec(dunePointsPhrase(points), DUNE_CUE_BOOST))
+            }
+        return@buildList
+    }
     session.playerColors
         .filter { it in checkpoint.victoryPoints }
         .sortedByDescending { checkpoint.victoryPoints.getValue(it) }
@@ -931,10 +1166,20 @@ fun duneStandingsClips(session: DuneSession, checkpoint: DuneScoreCheckpoint): L
         }
 }
 
+/** Null while the game is still being played. */
+fun duneWinnerClip(session: DuneSession): ClipSpec? {
+    val file = session.winner?.let(::duneWinnerCueFilename)
+        ?: session.winningTeam?.let { "dune_winner_${it.wireName}.wav" }
+        ?: return null
+    return ClipSpec(file, DUNE_CUE_BOOST)
+}
+
 fun dunePointsPhrase(points: Int): String = "dune_phrase_points_%02d.wav".format(points)
 
 private const val MAX_PLAYER_NAME_LENGTH = 32
 private val SCORE_CHECKPOINT_ROUNDS = setOf(5, 9, 10)
+// Nine conflicts, so the last-but-one is the eighth. The ninth's scores are the final ones.
+private val TEAM_SCORE_CHECKPOINT_ROUNDS = setOf(5, 8)
 
 fun duneWinnerCueFilename(color: DunePlayerColor): String = "dune_winner_${color.wireName}.wav"
 

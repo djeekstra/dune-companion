@@ -43,10 +43,10 @@ fun DubblegSettings(onDismiss: () -> Unit) {
             title = { Text("DubbleG stats") },
             text = {
                 Column {
-                    Text(existing?.let { "Connected as ${it.name}." } ?: "Ask the DubbleG admin for a phone credential from Stats devices.")
-                    Text("Check Share finished stats on DubbleG in game setup, or share a past game from the panel’s STATS tab.")
+                    Text(existing?.let { "Connected as ${it.name}." } ?: "Optional: lets you share finished games as a web link. Enter the code the DubbleG admin gave you.")
+                    if (existing != null) Text("Tick Share this game's stats online in game setup, or share a past game from the panel’s STATS tab.")
                     OutlinedTextField(value = token, onValueChange = { token = it }, enabled = !busy,
-                        label = { Text("Phone credential") }, singleLine = true,
+                        label = { Text("Code") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     if (note.isNotEmpty()) Text(note)
                 }

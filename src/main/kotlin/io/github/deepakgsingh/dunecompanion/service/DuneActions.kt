@@ -4,21 +4,77 @@ import io.github.deepakgsingh.dunecompanion.ClipSpec
 import io.github.deepakgsingh.dunecompanion.DUNE_CUE_BOOST
 import io.github.deepakgsingh.dunecompanion.DUNE_REVEAL_END_CUE
 import io.github.deepakgsingh.dunecompanion.DUNE_TURN_END_CUE
+import io.github.deepakgsingh.dunecompanion.DUNE_TURN_REJECTED_CUE
 import io.github.deepakgsingh.dunecompanion.DuneActionEffectEvent
+import io.github.deepakgsingh.dunecompanion.DuneAgentConfirmation
 import io.github.deepakgsingh.dunecompanion.DuneActionResult
 import io.github.deepakgsingh.dunecompanion.DuneEffectKind
 import io.github.deepakgsingh.dunecompanion.DuneSession
 import io.github.deepakgsingh.dunecompanion.Steward
 import io.github.deepakgsingh.dunecompanion.duneAlreadyRevealedClips
+import io.github.deepakgsingh.dunecompanion.confirmDuneAgent
+import io.github.deepakgsingh.dunecompanion.duneNameClip
 import io.github.deepakgsingh.dunecompanion.duneNextTurnClips
+import io.github.deepakgsingh.dunecompanion.duneRevealedClips
 import io.github.deepakgsingh.dunecompanion.duneSessionForExit
 import io.github.deepakgsingh.dunecompanion.duneSkippedRevealedPlayers
 import io.github.deepakgsingh.dunecompanion.duneTransitionBed
 import io.github.deepakgsingh.dunecompanion.duneTransitionClips
+import io.github.deepakgsingh.dunecompanion.duneTurnRestoredClips
+import io.github.deepakgsingh.dunecompanion.toggleDunePause
+import io.github.deepakgsingh.dunecompanion.undoDuneTurn
+import io.github.deepakgsingh.dunecompanion.endDuneAgentTurn
+import io.github.deepakgsingh.dunecompanion.extraDuneAgent
 
 // Every Dune action is a read-modify-write of Steward.dune, and the panel, the spin, the shake
 // and the on-screen tap can all land at once. The whole read-through-post runs under one lock.
 private val duneActionLock = Any()
+
+enum class DuneAgentChoice(val wireName: String) {
+    SWORDMASTER("swordmaster"), EXTRA("extra"), MISTAKE("mistake");
+
+    companion object {
+        fun fromWireName(value: String?): DuneAgentChoice? = entries.firstOrNull { it.wireName == value }
+    }
+}
+
+/**
+ * Ends the current player's agent turn, or asks first when they have no agent left to place.
+ *
+ * A third turn is as likely to be a gesture that misfired as a Swordmaster nobody recorded, and
+ * only the table knows which. Null means the question is now on the display and the panel.
+ */
+internal fun endOrConfirmAgentTurn(nowMs: Long): DuneActionResult? = withDuneLock {
+    val previous = Steward.dune.value
+    extraDuneAgent(previous)?.let { request ->
+        if (Steward.agentConfirmation.value != request) {
+            Steward.postAgentConfirmation(request)
+            Steward.emitAudioClips(listOf(ClipSpec("dune_confirm_agent.wav", DUNE_CUE_BOOST)))
+        }
+        return@withDuneLock null
+    }
+    endDuneAgentTurn(previous, nowMs).also {
+        applyDuneResult(it, playCue = false, previous = previous, turnEndCue = DUNE_TURN_END_CUE)
+    }
+}
+
+/** Answers [request]. Refused when the turn it was about is no longer the one being played. */
+fun resolveAgentConfirmation(request: DuneAgentConfirmation, choice: DuneAgentChoice, nowMs: Long): DuneActionResult =
+    withDuneLock {
+        val previous = Steward.dune.value
+        if (Steward.agentConfirmation.value != request) return@withDuneLock DuneActionResult.Error("the turn has already moved on")
+        if (choice == DuneAgentChoice.MISTAKE) {
+            Steward.postAgentConfirmation(null)
+            Steward.emitAudioClips(listOf(ClipSpec(DUNE_TURN_REJECTED_CUE, DUNE_CUE_BOOST)))
+            return@withDuneLock DuneActionResult.Success(previous)
+        }
+        val swordmaster = choice == DuneAgentChoice.SWORDMASTER
+        confirmDuneAgent(previous, request, swordmaster, nowMs).also { result ->
+            val cues = if (swordmaster) listOf(ClipSpec("dune_third_agent_${request.player.wireName}.wav", DUNE_CUE_BOOST))
+            else listOf(duneNameClip(previous, request.player), ClipSpec("dune_phrase_extra_agent.wav", DUNE_CUE_BOOST))
+            applyDuneResult(result, playCue = false, previous = previous, turnEndCue = DUNE_TURN_END_CUE, cues = cues)
+        }
+    }
 
 /**
  * Applies a Dune action and emits its cues. Shared by the panel and the gesture watcher so cue
@@ -34,6 +90,8 @@ internal fun applyDuneResult(
     is DuneActionResult.Error -> null
     is DuneActionResult.Success -> {
         Steward.postDune(result.session)
+        // Any other way on, a reveal or an undo, answers the question by making it moot.
+        if (Steward.agentConfirmation.value != extraDuneAgent(result.session)) Steward.postAgentConfirmation(null)
         if (turnEndCue == DUNE_TURN_END_CUE || turnEndCue == DUNE_REVEAL_END_CUE) {
             result.session.turnRecords.lastOrNull()?.let { record ->
                 Steward.emitDuneEffect(
@@ -41,23 +99,38 @@ internal fun applyDuneResult(
                 )
             }
         }
-        val toPlay = buildList {
-            turnEndCue?.let { add(ClipSpec(it, DUNE_CUE_BOOST)) }
-            val skipped = duneSkippedRevealedPlayers(previous, result.session)
-            skipped.forEach { addAll(duneAlreadyRevealedClips(result.session, it)) }
-            // Announce the handover on every turn end: a phone lying on the table is easy to
-            // lose sight of, and naming who is up is the whole point of the steward.
-            if (turnEndCue != null || skipped.isNotEmpty()) {
-                result.session.currentPlayer
-                    ?.takeIf { it != previous.currentPlayer || skipped.isNotEmpty() }
-                    ?.let { addAll(duneNextTurnClips(result.session, it)) }
-            }
-            addAll(cues)
-            if (playCue) addAll(duneTransitionClips(previous, result.session))
-        }
+        val toPlay = duneActionClips(previous, result.session, playCue, turnEndCue, cues)
         Steward.emitAudioClips(toPlay, duneTransitionBed(previous, result.session))
         result.session
     }
+}
+
+/** Everything said about one action, in order: what the turn did, who was passed over, who is up. */
+internal fun duneActionClips(
+    previous: DuneSession,
+    next: DuneSession,
+    playCue: Boolean,
+    turnEndCue: String?,
+    cues: List<ClipSpec>,
+): List<ClipSpec> = buildList {
+    // Only the end of a turn hands play on. Anything else that changes the player is a
+    // correction with its own cues: read as a handover, an undo would step over the very seat
+    // it had just given the turn back to.
+    if (turnEndCue != null) {
+        add(ClipSpec(turnEndCue, DUNE_CUE_BOOST))
+        if (turnEndCue == DUNE_REVEAL_END_CUE) previous.currentPlayer?.let { addAll(duneRevealedClips(previous, it)) }
+        addAll(cues)
+        val skipped = duneSkippedRevealedPlayers(previous, next)
+        skipped.forEach { addAll(duneAlreadyRevealedClips(next, it)) }
+        // Announce the handover on every turn end: a phone lying on the table is easy to
+        // lose sight of, and naming who is up is the whole point of the steward.
+        next.currentPlayer
+            ?.takeIf { it != previous.currentPlayer || skipped.isNotEmpty() }
+            ?.let { addAll(duneNextTurnClips(next, it)) }
+    } else {
+        addAll(cues)
+    }
+    if (playCue) addAll(duneTransitionClips(previous, next))
 }
 
 /**
@@ -70,6 +143,25 @@ fun quitApp(endGame: Boolean) {
         Steward.postDune(if (endGame) DuneSession() else duneSessionForExit(session, System.currentTimeMillis()))
     }
     Steward.requestQuit()
+}
+
+/** Pauses or resumes, and says which. Shared by the panel and the display's menu. */
+fun toggleTurnTimer(nowMs: Long): DuneActionResult = withDuneLock {
+    toggleDunePause(Steward.dune.value, nowMs).also { result ->
+        if (result !is DuneActionResult.Success) return@also
+        Steward.postDune(result.session)
+        val cue = if (result.session.paused) "dune_timer_paused" else "dune_game_resumed"
+        Steward.emitAudioClips(listOf(ClipSpec(cue, boostMillibels = 600)))
+    }
+}
+
+/** Takes back the last turn end, and says who has the turn again. */
+fun undoLastTurn(): DuneActionResult = withDuneLock {
+    val previous = Steward.dune.value
+    undoDuneTurn(previous).also { result ->
+        val cues = previous.turnUndo?.let { duneTurnRestoredClips(previous, it.player) }.orEmpty()
+        applyDuneResult(result, playCue = false, previous = previous, cues = cues)
+    }
 }
 
 /** Runs one read-modify-write of the Dune session to the exclusion of all others. */

@@ -1,7 +1,6 @@
 package io.github.deepakgsingh.dunecompanion.ui
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
@@ -16,14 +15,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import kotlinx.coroutines.Job
@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,19 +45,23 @@ import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import io.github.deepakgsingh.dunecompanion.DuneActionEffectEvent
-import io.github.deepakgsingh.dunecompanion.GestureDebug
 import io.github.deepakgsingh.dunecompanion.Steward
+import io.github.deepakgsingh.dunecompanion.extraDuneAgent
 import io.github.deepakgsingh.dunecompanion.service.quitApp
+import io.github.deepakgsingh.dunecompanion.service.resolveAgentConfirmation
 import io.github.deepakgsingh.dunecompanion.TapCounter
 
 @Composable
 fun DisplayScreen() {
     val session by Steward.dune.collectAsState()
     val urls by Steward.panelUrls.collectAsState()
-    val gestures by Steward.gestures.collectAsState()
     val effect by Steward.duneEffects.collectAsState(initial = null as DuneActionEffectEvent?)
+    val asked by Steward.agentConfirmation.collectAsState()
+    val confirmation = asked?.takeIf { it == extraDuneAgent(session) }
     val showDubbleg by Steward.dubblegSettings.collectAsState()
-    var showDebug by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+    // A game ended from the panel takes its menu with it, or the next one would open on it.
+    LaunchedEffect(session.active) { if (!session.active) showMenu = false }
     var taps by remember { mutableStateOf(TapCounter()) }
     var pendingTap by remember { mutableStateOf<Job?>(null) }
 
@@ -69,12 +72,12 @@ fun DisplayScreen() {
             // Clear of the camera hole: on a Pixel 4a it sits over the top-left corner, and ate
             // the start of "ROUND 2".
             .windowInsetsPadding(WindowInsets.displayCutout)
-            .pointerInput(session.active, session.round, session.currentPlayer, session.phase, session.paused, showDebug, showDubbleg) {
+            .pointerInput(session.active, session.round, session.currentPlayer, session.phase, session.paused, showMenu, showDubbleg) {
                 taps = TapCounter()
                 val gestureScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
                 detectTapGestures(
                     onTap = tap@{
-                        if (showDebug || showDubbleg) return@tap
+                        if (showMenu || showDubbleg) return@tap
                         pendingTap?.cancel()
                         taps = taps.observe(SystemClock.uptimeMillis()).first
                         pendingTap = gestureScope.launch {
@@ -90,15 +93,25 @@ fun DisplayScreen() {
                     onLongPress = {
                         pendingTap?.cancel()
                         taps = TapCounter()
-                        showDebug = !showDebug
+                        // With no game there is nothing to pause or undo, and EXIT is already showing.
+                        showMenu = session.active && !showMenu
                     },
                 )
             },
     ) {
-        if (session.active) {
+        if (session.active && showMenu) {
+            // In place of the game, not over it: the letters' drawing surface takes every touch.
+            GameMenu(session, onClose = { showMenu = false })
+        } else if (session.active) {
             DuneScene(session)
             DuneActionEffects(effect, Modifier.fillMaxSize())
-            GlyphPad()
+            // The letters' drawing surface covers the screen, so it makes way for the buttons.
+            if (confirmation == null) GlyphPad()
+            else key(confirmation) {
+                AgentConfirmCard(session, confirmation) {
+                    resolveAgentConfirmation(confirmation, it, System.currentTimeMillis())
+                }
+            }
             urls.firstOrNull()?.let {
                 Text(
                     it,
@@ -111,7 +124,6 @@ fun DisplayScreen() {
         } else {
             IdleCard(urls, onExit = { quitApp(endGame = false) })
         }
-        if (showDebug) DebugOverlay(gestures, gameRunning = session.active, onDubbleg = { Steward.showDubblegSettings() })
         if (showDubbleg) DubblegSettings(onDismiss = { Steward.showDubblegSettings(false) })
     }
 }
@@ -146,51 +158,12 @@ private fun IdleCard(urls: List<String>, onExit: () -> Unit) {
             }
         }
         Spacer(Modifier.height(36.dp))
-        Text("SPIN FLAT = END AGENT TURN · SHAKE = REVEAL\nTRIPLE TAP = END AGENT TURN · HOLD = DEBUG / EXIT\n" +
+        Text("SPIN FLAT OR DOUBLE TAP = END AGENT TURN\nSHAKE OR TRIPLE TAP = REVEAL · HOLD DURING A GAME = MENU\n" +
             "DRAW S = SWORDMASTER · C = HIGH COUNCIL · M = MENTAT",
             color = Palette.Ash, fontSize = 11.sp, textAlign = TextAlign.Center,
             fontFamily = FontFamily.Monospace)
         Spacer(Modifier.height(28.dp))
         ExitButton("EXIT", onExit)
-    }
-}
-
-@Composable
-private fun DebugOverlay(g: GestureDebug, gameRunning: Boolean, onDubbleg: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().background(Color(0xE0000000)).padding(16.dp),
-    ) {
-        val lines = buildList {
-            add(if (g.armed) "ARMED" else "NOT ARMED (start a game)")
-            add("gravity %.1f %.1f %.1f  %s".format(g.gravity.first, g.gravity.second, g.gravity.third,
-                if (g.flat) "FLAT" else "not flat"))
-            add("spin %4.0f°   jolts %d".format(g.spinDegrees, g.shakeJolts))
-            add("spins ${g.spins}  refused ${g.spinsRejected}  shakes ${g.shakes}  taps ${g.taps}  letters ${g.glyphs}")
-            if (g.lastGlyph.isNotEmpty()) add("last letter: ${g.lastGlyph}")
-            add("")
-            addAll(g.sensors.ifEmpty { listOf("no sensors reported") })
-        }
-        lines.forEach {
-            Text(it, color = Color.White, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        }
-        Spacer(Modifier.height(16.dp))
-        ExitButton("DUBBLEG STATS", onDubbleg)
-        Spacer(Modifier.height(12.dp))
-        if (!gameRunning) {
-            ExitButton("EXIT", onExit = { quitApp(endGame = false) })
-        } else {
-            // During a game this is the only way off the display without the admin panel.
-            // Keeping it freezes the clocks, so reopening does not find a turn that ran on
-            // while the app was shut. Ending it throws the game away, so it takes a second tap.
-            var confirmEnd by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ExitButton("EXIT · KEEP GAME", onExit = { quitApp(endGame = false) })
-                ExitButton(
-                    if (confirmEnd) "TAP AGAIN TO END" else "EXIT · END GAME",
-                    onExit = { if (confirmEnd) quitApp(endGame = true) else confirmEnd = true },
-                )
-            }
-        }
     }
 }
 

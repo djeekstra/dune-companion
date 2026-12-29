@@ -8,7 +8,17 @@ class DuneSessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("dune_session", Context.MODE_PRIVATE)
 
     fun save(session: DuneSession) {
-        val json = JSONObject()
+        prefs.edit().putString(KEY, duneSessionJson(session).toString()).apply()
+    }
+
+    fun load(nowMs: Long = System.currentTimeMillis()): DuneSession =
+        prefs.getString(KEY, null)?.let { duneSessionFromJson(it, nowMs) } ?: DuneSession()
+
+    companion object { private const val KEY = "session" }
+}
+
+internal fun duneSessionJson(session: DuneSession): JSONObject =
+        JSONObject()
             .put("active", session.active)
             .put("colors", JSONArray(session.playerColors.map { it.wireName }))
             .put("playerNames", JSONObject().apply {
@@ -40,6 +50,7 @@ class DuneSessionStore(context: Context) {
             .put("fiveMinuteWarningPlayed", session.fiveMinuteWarningPlayed)
             .put("sevenMinuteWarningPlayed", session.sevenMinuteWarningPlayed)
             .put("tenMinuteWarningPlayed", session.tenMinuteWarningPlayed)
+            .put("overtimeCallMinutes", session.overtimeCallMinutes)
             .put("phaseStartedAtMs", session.phaseStartedAtMs)
             .put("gameStartedAtMs", session.gameStartedAtMs)
             .put("liveSessionStartedAtMs", session.liveSessionStartedAtMs)
@@ -59,10 +70,12 @@ class DuneSessionStore(context: Context) {
                     .put("fiveMinuteWarningPlayed", undo.fiveMinuteWarningPlayed)
                     .put("sevenMinuteWarningPlayed", undo.sevenMinuteWarningPlayed)
                     .put("tenMinuteWarningPlayed", undo.tenMinuteWarningPlayed)
+                    .put("overtimeCallMinutes", undo.overtimeCallMinutes)
                     .put("roundUndoAvailable", undo.roundUndoAvailable)
                     .put("kind", undo.kind.wireName)
                     .put("turnRecordId", undo.turnRecordId)
                     .put("turnStartedGameElapsedMs", undo.turnStartedGameElapsedMs)
+                    .put("claimedSwordmaster", undo.claimedSwordmaster)
             })
             .put("turnRecords", JSONArray(session.turnRecords.map { record ->
                 JSONObject()
@@ -79,14 +92,13 @@ class DuneSessionStore(context: Context) {
             .put("testMode", session.testMode)
             .put("statsDeviceId", session.statsDeviceId)
             .put("winner", session.winner?.wireName)
+            .put("winningTeam", session.winningTeam?.wireName)
             .put("endedAtMs", session.endedAtMs)
             .put("winnerEndsAtMs", session.winnerEndsAtMs)
-        prefs.edit().putString(KEY, json.toString()).apply()
-    }
 
-    fun load(nowMs: Long = System.currentTimeMillis()): DuneSession {
-        val raw = prefs.getString(KEY, null) ?: return DuneSession()
-        return runCatching {
+/** An unreadable save is an empty table, not a crash on every launch. */
+internal fun duneSessionFromJson(raw: String, nowMs: Long): DuneSession =
+        runCatching {
             val json = JSONObject(raw)
             val colorsJson = json.optJSONArray("colors") ?: JSONArray()
             val colors = buildList {
@@ -152,10 +164,12 @@ class DuneSessionStore(context: Context) {
                             fiveMinuteWarningPlayed = undoJson.optBoolean("fiveMinuteWarningPlayed", false),
                             sevenMinuteWarningPlayed = undoJson.optBoolean("sevenMinuteWarningPlayed", false),
                             tenMinuteWarningPlayed = undoJson.optBoolean("tenMinuteWarningPlayed", false),
+                            overtimeCallMinutes = undoJson.optInt("overtimeCallMinutes", 0),
                             roundUndoAvailable = undoJson.optBoolean("roundUndoAvailable", false),
                             kind = DuneTurnKind.fromWireName(undoJson.optString("kind")) ?: DuneTurnKind.AGENT,
                             turnRecordId = undoJson.optLong("turnRecordId", -1L).takeIf { it >= 0L },
                             turnStartedGameElapsedMs = undoJson.optLong("turnStartedGameElapsedMs", 0L),
+                            claimedSwordmaster = undoJson.optBoolean("claimedSwordmaster", false),
                         )
                     }
             }
@@ -209,6 +223,7 @@ class DuneSessionStore(context: Context) {
                 fiveMinuteWarningPlayed = json.optBoolean("fiveMinuteWarningPlayed", false),
                 sevenMinuteWarningPlayed = json.optBoolean("sevenMinuteWarningPlayed", false),
                 tenMinuteWarningPlayed = json.optBoolean("tenMinuteWarningPlayed", false),
+                overtimeCallMinutes = json.optInt("overtimeCallMinutes", 0),
                 phaseStartedAtMs = json.optLong("phaseStartedAtMs", json.optLong("roundStartedAtMs", 0L)),
                 gameStartedAtMs = json.optLong("gameStartedAtMs", 0L),
                 // Older sessions have no separate public identity. Their current elapsed-time
@@ -227,14 +242,11 @@ class DuneSessionStore(context: Context) {
                 testMode = json.optBoolean("testMode", false),
                 statsDeviceId = json.optString("statsDeviceId").takeIf { Regex("[a-f0-9]{32}").matches(it) },
                 winner = DunePlayerColor.fromWireName(json.optString("winner")),
+                winningTeam = DuneTeam.fromWireName(json.optString("winningTeam")),
                 endedAtMs = json.optNullableLong("endedAtMs"),
                 winnerEndsAtMs = winnerEndsAt,
             )
         }.getOrDefault(DuneSession())
-    }
 
-    private fun JSONObject.optNullableLong(name: String): Long? =
-        if (has(name) && !isNull(name)) optLong(name) else null
-
-    companion object { private const val KEY = "session" }
-}
+private fun JSONObject.optNullableLong(name: String): Long? =
+    if (has(name) && !isNull(name)) optLong(name) else null

@@ -1,21 +1,24 @@
 A free, unofficial companion for Dune: Imperium. Beta: please report anything odd.
 
-New in 0.3
-- 3v3 team games for Dune: Imperium – Uprising: six seats, nine rounds, team totals and a tiebreak choice.
-- Ending an agent turn with no agents left asks whether it was the Swordmaster, an extra agent or a mistake.
-- After recall, the game waits for a shake or triple-tap before the next round.
-- Long-press the display for a menu: pause, undo turn, back to game, end game. Hold a button to choose.
-- Says when a player has revealed, and calls long turns every two minutes after ten.
-- Victory points can be saved or corrected in any round.
+New in 0.4
+- One phone is all you need, with no network. Set up the players, enter scores and finish the game in the app.
+- The pause menu goes back to setup, to correct names or start a new game.
+- Stats are in the app: the current game, past games and totals for each player, with an export for backups.
+- A FIXES page corrects Swordmaster, High Council and Mentat, undoes or ends a round, and repeats the last announcement.
+- The guide is in the app too.
+- Moving the phone does nothing while setup, scores or another page is open.
+
+Changed for anyone using a second phone
+- The browser panel is now an optional remote, and it is off until you turn it on. Open SETTINGS from the setup page, turn the remote on and scan the QR code. The app remembers your choice.
 
 Installing
-- Needs Android 10 or later, and a second phone or computer on the same Wi-Fi or hotspot for the panel.
-- Download dune-companion.apk on the display phone, open it, and allow installs from your browser if asked.
+- Needs Android 10 or later.
+- Download dune-companion.apk, open it, and allow installs from your browser if asked.
 - Updating: install over the old version to keep your game history. Uninstalling deletes it.
 
 Playing
-- Scan the QR code on the display to open the panel and start a game.
-- Double-tap or spin the display phone to end an agent turn. Triple-tap or shake to reveal, resolve combat, or start the next round.
-- The panel's GUIDE has full instructions.
+- Set up the players, press START GAME and lay the phone face up on the table.
+- Double-tap or spin the phone to end an agent turn. Triple-tap or shake to reveal, resolve combat, or start the next round.
+- Hold the screen for the menu. GUIDE on the setup page has full instructions.
 
 Games are stored on the phone. Sharing a game's stats on DubbleG is optional and currently by invitation.

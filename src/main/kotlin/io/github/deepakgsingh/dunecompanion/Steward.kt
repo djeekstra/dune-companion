@@ -67,11 +67,26 @@ object Steward {
     val dubblegSettings: StateFlow<Boolean> = _dubblegSettings.asStateFlow()
     fun showDubblegSettings(show: Boolean = true) { _dubblegSettings.value = show }
 
-    // Where the admin panel can be reached, for the display to show. Empty until the server
-    // is up and the phone has a LAN address.
-    private val _panelUrls = MutableStateFlow<List<String>>(emptyList())
-    val panelUrls: StateFlow<List<String>> = _panelUrls.asStateFlow()
-    fun postPanelUrls(urls: List<String>) { _panelUrls.value = urls }
+    // The seating on the setup page. Kept here so the next game starts from the last one's names.
+    private val _setup = MutableStateFlow(DuneSetup())
+    val setup: StateFlow<DuneSetup> = _setup.asStateFlow()
+    fun postSetup(setup: DuneSetup) { _setup.value = setup }
+
+    // Somebody is holding the phone to type or enter scores, so moving it means nothing.
+    private val _inHand = MutableStateFlow(false)
+    val inHand: StateFlow<Boolean> = _inHand.asStateFlow()
+    fun setInHand(inHand: Boolean) { _inHand.value = inHand }
+
+    // The optional remote for a second phone. Off unless someone switches it on in settings,
+    // since anyone on the same network who opens its address can control the game.
+    private val _panelOn = MutableStateFlow(false)
+    val panelOn: StateFlow<Boolean> = _panelOn.asStateFlow()
+    fun setPanelOn(on: Boolean) { _panelOn.value = on }
+
+    // Where it can be reached: null when it could not start, empty with no LAN address.
+    private val _panelUrls = MutableStateFlow<List<String>?>(emptyList())
+    val panelUrls: StateFlow<List<String>?> = _panelUrls.asStateFlow()
+    fun postPanelUrls(urls: List<String>?) { _panelUrls.value = urls }
 
     private val _gestures = MutableStateFlow(GestureDebug())
     val gestures: StateFlow<GestureDebug> = _gestures.asStateFlow()

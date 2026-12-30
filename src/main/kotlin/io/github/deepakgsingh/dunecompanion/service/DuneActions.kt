@@ -1,5 +1,14 @@
 package io.github.deepakgsingh.dunecompanion.service
 
+import io.github.deepakgsingh.dunecompanion.endDuneRound
+import io.github.deepakgsingh.dunecompanion.DunePhase
+import io.github.deepakgsingh.dunecompanion.toggleDuneThirdAgent
+import io.github.deepakgsingh.dunecompanion.toggleDuneHighCouncil
+import io.github.deepakgsingh.dunecompanion.toggleDuneMentat
+import io.github.deepakgsingh.dunecompanion.duneWinnerClip
+import io.github.deepakgsingh.dunecompanion.duneConflictClips
+import io.github.deepakgsingh.dunecompanion.dunePhaseCueFilename
+import io.github.deepakgsingh.dunecompanion.duneCheckpointDueClip
 import io.github.deepakgsingh.dunecompanion.ClipSpec
 import io.github.deepakgsingh.dunecompanion.DUNE_CUE_BOOST
 import io.github.deepakgsingh.dunecompanion.DUNE_REVEAL_END_CUE
@@ -9,13 +18,20 @@ import io.github.deepakgsingh.dunecompanion.DuneActionEffectEvent
 import io.github.deepakgsingh.dunecompanion.DuneAgentConfirmation
 import io.github.deepakgsingh.dunecompanion.DuneActionResult
 import io.github.deepakgsingh.dunecompanion.DuneEffectKind
+import io.github.deepakgsingh.dunecompanion.DunePlayerColor
 import io.github.deepakgsingh.dunecompanion.DuneSession
+import io.github.deepakgsingh.dunecompanion.DuneSetup
+import io.github.deepakgsingh.dunecompanion.DuneTeam
 import io.github.deepakgsingh.dunecompanion.Steward
 import io.github.deepakgsingh.dunecompanion.duneAlreadyRevealedClips
 import io.github.deepakgsingh.dunecompanion.confirmDuneAgent
 import io.github.deepakgsingh.dunecompanion.duneNameClip
 import io.github.deepakgsingh.dunecompanion.duneNextTurnClips
 import io.github.deepakgsingh.dunecompanion.duneRevealedClips
+import io.github.deepakgsingh.dunecompanion.duneRoundRestoredClips
+import io.github.deepakgsingh.dunecompanion.recordDuneScoreCheckpoint
+import io.github.deepakgsingh.dunecompanion.renameDunePlayers
+import io.github.deepakgsingh.dunecompanion.undoDuneRound
 import io.github.deepakgsingh.dunecompanion.duneSessionForExit
 import io.github.deepakgsingh.dunecompanion.duneSkippedRevealedPlayers
 import io.github.deepakgsingh.dunecompanion.duneTransitionBed
@@ -163,6 +179,79 @@ fun undoLastTurn(): DuneActionResult = withDuneLock {
         applyDuneResult(result, playCue = false, previous = previous, cues = cues)
     }
 }
+
+/** Starts the seated game, in place of any other. [statsDeviceId] is set when its stats are to be shared. */
+fun startGame(setup: DuneSetup, statsDeviceId: String?, nowMs: Long): DuneActionResult = withDuneLock {
+    val result = setup.start(nowMs)
+    if (result !is DuneActionResult.Success) return@withDuneLock result
+    // Compared with an empty table, not the game it replaces, so the opening is always announced.
+    DuneActionResult.Success(result.session.copy(statsDeviceId = statsDeviceId)).also { applyDuneResult(it, previous = DuneSession()) }
+}
+
+/** Corrects the names of the game being played. */
+fun saveNames(names: Map<DunePlayerColor, List<String>>): DuneActionResult = withDuneLock {
+    renameDunePlayers(Steward.dune.value, names).also { applyDuneResult(it, playCue = false) }
+}
+
+/** Saves this round's scores, or ends the game with them. */
+fun saveScores(
+    points: Map<DunePlayerColor, Int>, final: Boolean, winner: DunePlayerColor?, tiebreak: DuneTeam?, nowMs: Long,
+): DuneActionResult = withDuneLock {
+    recordDuneScoreCheckpoint(Steward.dune.value, points, nowMs, final, winner, tiebreak).also { applyDuneResult(it) }
+}
+
+/** Goes back to the end of the previous round. */
+fun undoLastRound(): DuneActionResult = withDuneLock {
+    val previous = Steward.dune.value
+    undoDuneRound(previous).also { applyDuneResult(it, playCue = false, previous = previous, cues = duneRoundRestoredClips(previous)) }
+}
+
+/** Skips what is left of the round, to the wait for the next conflict. */
+fun endRound(nowMs: Long): DuneActionResult = withDuneLock {
+    val previous = Steward.dune.value
+    endDuneRound(previous, nowMs).also { applyDuneResult(it, previous = previous) }
+}
+
+/** The board spaces a player can hold, for correcting who has them. */
+enum class DuneSpace(
+    val displayName: String,
+    private val cuePrefix: String,
+    val heldBy: (DuneSession, DunePlayerColor) -> Boolean,
+    val toggle: (DuneSession, DunePlayerColor) -> DuneActionResult,
+) {
+    SWORDMASTER("SWORDMASTER", "dune_third_agent_", { s, p -> p in s.thirdAgentPlayers }, ::toggleDuneThirdAgent),
+    HIGH_COUNCIL("COUNCIL", "dune_high_council_", { s, p -> p in s.highCouncilPlayers }, ::toggleDuneHighCouncil),
+    MENTAT("MENTAT", "dune_mentat_", { s, p -> s.mentatHolder == p }, ::toggleDuneMentat);
+
+    // Announced only when gained: giving one back is a correction, not a game event.
+    internal fun cues(previous: DuneSession, player: DunePlayerColor): List<ClipSpec> =
+        if (heldBy(previous, player)) emptyList()
+        else listOf(ClipSpec("$cuePrefix${player.wireName}.wav", DUNE_CUE_BOOST))
+}
+
+/** Gives [player] the space, or takes it back. */
+fun toggleSpace(space: DuneSpace, player: DunePlayerColor): DuneActionResult = withDuneLock {
+    val previous = Steward.dune.value
+    space.toggle(previous, player).also {
+        applyDuneResult(it, playCue = false, previous = previous, cues = space.cues(previous, player))
+    }
+}
+
+/** What to say again for where the game stands. Empty when there is nothing to repeat. */
+internal fun duneReplayClips(dune: DuneSession): List<ClipSpec> = when {
+    !dune.active -> emptyList()
+    dune.hasWinner -> listOfNotNull(duneWinnerClip(dune))
+    dune.phase == DunePhase.TURNS -> duneConflictClips(dune)
+    else -> listOfNotNull(
+        dunePhaseCueFilename(dune.phase)?.let { ClipSpec(it, DUNE_CUE_BOOST) },
+        duneCheckpointDueClip(dune),
+    )
+}
+
+/** Says the current announcement again. False when there is none. */
+fun replayCue(): Boolean = duneReplayClips(Steward.dune.value).also { Steward.emitAudioClips(it) }.isNotEmpty()
+
+fun testSpeaker(clip: String = "steward_speaker_test") = Steward.emitAudioClips(listOf(ClipSpec(clip, boostMillibels = 600)))
 
 /** Runs one read-modify-write of the Dune session to the exclusion of all others. */
 internal fun <T> withDuneLock(block: () -> T): T = synchronized(duneActionLock, block)

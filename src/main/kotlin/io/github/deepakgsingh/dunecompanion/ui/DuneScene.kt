@@ -125,8 +125,8 @@ private fun AutoAdvanceCountdown(auto: DuneAutoAdvance) {
 /** What the table has to do before the phase can move on, when it will not move by itself. */
 private fun waitingFor(session: DuneSession): String? = when {
     session.paused -> "GAME TIMER PAUSED\nHOLD THE SCREEN FOR THE MENU"
-    session.checkpointDue && session.endgame -> "ENTER FINAL SCORES ON THE PANEL"
-    session.checkpointDue -> "ENTER SCORES ON THE PANEL"
+    session.checkpointDue && session.endgame -> "ENTER THE FINAL SCORES"
+    session.checkpointDue -> "ENTER THE SCORES"
     session.phase == DunePhase.COMBAT -> "SHAKE OR TRIPLE TAP\nWHEN COMBAT IS RESOLVED"
     session.phase == DunePhase.WAITING -> "SHAKE OR TRIPLE TAP\nTO START ROUND ${session.round + 1}"
     else -> null

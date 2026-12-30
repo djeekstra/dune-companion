@@ -1,5 +1,6 @@
 package io.github.deepakgsingh.dunecompanion.service
 
+import kotlinx.coroutines.flow.collectLatest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -73,8 +74,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 /**
- * Foreground service that is the steward: game timers, the audio queue, gestures, and the admin
- * panel. The phone's own text-to-speech stands in for any clip that is not installed.
+ * Foreground service that is the steward: game timers, the audio queue, gestures, and the optional
+ * admin panel. The phone's own text-to-speech stands in for any clip that is not installed.
  */
 class StewardService : Service() {
 
@@ -94,6 +95,7 @@ class StewardService : Service() {
     private val historyStore by lazy { DuneHistoryStore(applicationContext) }
     private val dubblegConnection by lazy { DubblegConnection(applicationContext) }
     private val shareStore by lazy { DubblegShareStore(File(filesDir, "dubbleg_shares.json")) }
+    private val settings by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
     private val panelServer by lazy {
         PanelServer(clipsDir, historyStore, assets.open("panel.html").bufferedReader().use { it.readText() }, dubblegConnection, shareStore)
     }
@@ -127,8 +129,7 @@ class StewardService : Service() {
             Log.i(TAG, "tts ready=$ttsReady")
         }
 
-        runCatching { panelServer.start() }.onFailure { Log.e(TAG, "panel server failed to start", it) }
-        registerNsd()
+        Steward.setPanelOn(settings.getBoolean(PANEL_ON, false))
 
         scope.launch(Dispatchers.Main) { runAudioWorker() }
         scope.launch { Steward.audioRequest.collect { enqueue(it) } }
@@ -143,7 +144,7 @@ class StewardService : Service() {
         scope.launch { runDubblegStatsSync(dubblegConnection, shareStore, historyStore) }
         scope.launch { watchDuneTurnTimer() }
         scope.launch { watchDuneAutomatedPhases() }
-        scope.launch { watchPanelUrls() }
+        scope.launch(Dispatchers.IO) { runPanel() }
         scope.launch(Dispatchers.Main) { runGestureWatcher(applicationContext) }
     }
 
@@ -162,8 +163,7 @@ class StewardService : Service() {
         // The save loop is cancelled below and may not have caught the last change: a quit's
         // pause or reset lands a moment before this. Written here so it cannot be lost.
         duneStore.save(Steward.dune.value)
-        runCatching { nsdListener?.let { nsd?.unregisterService(it) } }
-        panelServer.stop()
+        stopPanel()
         audioQueue.close()
         tts?.shutdown()
         scope.cancel()
@@ -255,13 +255,32 @@ class StewardService : Service() {
 
     // ---- Discovery -----------------------------------------------------------------------
 
-    // Re-read every few seconds: the address changes when the phone switches Wi-Fi or starts
-    // a hotspot, and the display has to show the one that works now.
-    private suspend fun watchPanelUrls() {
-        while (currentCoroutineContext().isActive) {
-            Steward.postPanelUrls(lanAddresses().map { "http://$it:${Config.PANEL_PORT}/" })
-            delay(5_000L)
+    /** Serves the panel for as long as it is switched on, and remembers the choice. */
+    private suspend fun runPanel() {
+        Steward.panelOn.collectLatest { on ->
+            settings.edit().putBoolean(PANEL_ON, on).apply()
+            stopPanel()
+            Steward.postPanelUrls(emptyList())
+            if (!on) return@collectLatest
+            val started = runCatching { panelServer.start() }.onFailure { Log.e(TAG, "panel server failed to start", it) }
+            if (started.isFailure) {
+                Steward.postPanelUrls(null)
+                return@collectLatest
+            }
+            registerNsd()
+            // Re-read every few seconds: the address changes when the phone switches Wi-Fi or
+            // starts a hotspot, and settings has to show the one that works now.
+            while (true) {
+                Steward.postPanelUrls(lanAddresses().map { "http://$it:${Config.PANEL_PORT}/" })
+                delay(5_000L)
+            }
         }
+    }
+
+    private fun stopPanel() {
+        runCatching { nsdListener?.let { nsd?.unregisterService(it) } }
+        nsdListener = null
+        panelServer.stop()
     }
 
     private fun lanAddresses(): List<String> = runCatching {
@@ -514,6 +533,7 @@ class StewardService : Service() {
 
     companion object {
         private const val NOTIF_ID = 1
+        private const val PANEL_ON = "panel_on"
         private const val CHANNEL_ID = "steward"
         private const val TAG = "DuneAudio"
         const val ACTION_STOP = "io.github.deepakgsingh.dunecompanion.action.STOP"

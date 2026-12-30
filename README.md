@@ -4,8 +4,8 @@ An Android companion for **Dune: Imperium and its expansions**, built to track t
 by each player and round, and record stats to look back on after play.
 
 One phone lies on the table, showing whose turn it is and announcing handovers and phases
-out loud. Players use taps, spins, shakes and drawn gestures to keep play moving. A second
-phone opens a browser panel for setup, scoring, corrections and stats.
+out loud. Players use taps, spins, shakes and drawn gestures to keep play moving. That one phone
+is all you need, with no network: a second phone, and sharing stats online, are optional.
 
 *Fan-made. Not affiliated with or endorsed by Dire Wolf or Legendary.*
 
@@ -16,19 +16,20 @@ phone opens a browser panel for setup, scoring, corrections and stats.
 *Illustrated gesture guide. [HTML animation source](docs/gesture-demo.html) ·
 [Original promo video](promo/dune-companion-promo-v3.mp4) (shows the earlier controls).*
 
-1. Open the Android app and scan its QR code with a second phone.
-2. Set up the players in the browser panel, then lay the display phone on the table.
+1. Open the Android app and set up the players on its first page.
+2. Start the game and lay the phone face up on the table.
 3. Play the physical game. The companion handles turn timing, spoken handovers and round flow.
 4. Review the finished game's stats locally; optionally share an unlisted DubbleG page.
 
 ## After the game
 
-The browser panel's **STATS** tab shows your saved games, time per player and round, agent
+**STATS** on the setup page shows your saved games, time per player and round, agent
 and reveal turns, and victory-point checkpoints. These stats stay on the phone and work offline.
 
-![Offline local stats in the app's browser panel, using fictional game data](docs/media/local-stats-example.png)
+![Offline local stats, using fictional game data](docs/media/local-stats-example.png)
 
-*The app's local stats layout, illustrated with fictional game data and seat names.
+*The optional browser remote's stats page, with fictional game data and seat names. The app's own pages show the same figures.
+
 [Open the offline example](docs/local-stats-example.html).*
 
 ## Features
@@ -43,7 +44,7 @@ and reveal turns, and victory-point checkpoints. These stats stay on the phone a
     The app waits 400 ms after the last tap to distinguish them.
   - Draw **S**, **C** or **M** to claim Swordmaster, High Council or Mentat for the current player.
 - **Extra agents:** ending an agent turn with no agents left asks whether it was the Swordmaster,
-  an extra agent or a mistake. Hold a button on the display to answer, or answer on the panel.
+  an extra agent or a mistake. Hold a button on the display to answer, or answer on the remote.
 - **3v3 teams:** the six-player Uprising game, with Muad'Dib and Shaddam opposite each other, nine
   rounds, team totals, checkpoints after conflicts 5 and 8, and a tiebreak choice at the end.
 - **Voice:** the phone's text-to-speech names whoever has the turn, and calls out phases, turn
@@ -54,19 +55,24 @@ and reveal turns, and victory-point checkpoints. These stats stay on the phone a
   - The game waits after recall, so setting up the next conflict isn't charged to anyone.
   - Scores can be saved or corrected in any round, not only at the checkpoints.
   - Undo for the last turn and the last round.
-- **Admin panel:** served by the display phone on port 8080 to any browser on the same Wi-Fi,
-  or on the display phone's hotspot. The display shows a QR code for it between games.
+- **Setup, scores and corrections on the phone:** long-press during a game for the menu: pause,
+  undo a turn, enter scores or finish the game, or go back to setup to correct names or start a
+  new game. **FIXES** corrects Swordmaster, High Council and Mentat, and undoes or ends a round.
+  Gestures are ignored while any of these pages is open.
+- **Remote (optional, off by default):** the same controls from a second device's browser, on the same
+  Wi-Fi or the display phone's hotspot. Switch it on in **SETTINGS** and scan the QR code. While it is on,
+  anyone on that network with its address can control the game. It is served on port 8080.
 - **Game is saved** on every change, so closing the app or a restart picks up where it was.
 - **Victory-point checkpoints** after conflicts 5 and 9, and at the end. The companion asks for
   the scores, and once they are entered it reads the standings back, leader first.
-- **Stats:** every game that ends with a winner is saved on the display phone. The panel's
-  STATS tab shows the live game and every past game: game time, time per player and per round,
+- **Stats:** every game that ends with a winner is saved on the display phone. **STATS** on the
+  setup page shows the live game and every past game: game time, time per player and per round,
   agent vs reveal turns, and victory points by checkpoint. It also shows all-time wins and
   averages by player name, and has a JSON export. The history is only on the phone, so
   uninstalling the app deletes it.
 - **Optional web stats:** host your finished-game stats on a DubbleG webpage to view and share.
   Games stay on your phone unless you choose to share them.
-- **Guide:** the panel's GUIDE tab covers setup, gestures, the round flow and troubleshooting.
+- **Guide:** **GUIDE** on the setup page covers setup, gestures, the round flow and troubleshooting.
 
 ## Build and install
 
@@ -83,12 +89,12 @@ adb logcat -s DuneTilt DuneAudio     # gesture and audio logs
 ## Using it
 
 1. Open the app on the display phone and allow notifications.
-2. Scan the QR code with a second phone and start a game from the panel.
+2. Set up the seats and names, tap the star of whoever goes first, and press **START GAME**.
 3. Lay the display phone face up on the table.
-4. **Long-press** the display during a game for the menu: pause or resume, undo turn, back to
-   the game, or exit. Hold a button until it fills. Live sensor readings are in the panel's **GESTURE DEBUG** section.
+4. **Long-press** the display during a game for the menu: pause or resume, undo, scores, fixes,
+   setup, back to the game, or exit. Hold a button until it fills. Live sensor readings are in the remote's **GESTURE DEBUG** section.
 5. To close the app and keep the game, use **Stop** on its notification (clocks pause until
-   resumed from the menu or the panel). To discard the game, long-press the display and hold
+   resumed from the menu). To discard the game, long-press the display and hold
    **EXIT · END GAME**.
 
 Recorded clips are optional. Push them to the app's `files/clips/` directory, named as in
@@ -123,7 +129,7 @@ Sensor draw is about 1.7 mA rated, under 0.2% of the battery over a three-hour g
 
 Not yet verified:
 
-- the panel over a hotspot
+- the remote over a hotspot
 - a controlled full-game battery test
 - more phone models
 

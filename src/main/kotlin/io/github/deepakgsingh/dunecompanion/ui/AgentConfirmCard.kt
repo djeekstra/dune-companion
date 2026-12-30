@@ -64,7 +64,7 @@ fun AgentConfirmCard(session: DuneSession, request: DuneAgentConfirmation, onCho
 
 /** Fills while held and fires when full. It takes the touch, so holding it is not a long-press. */
 @Composable
-internal fun HoldButton(label: String, enabled: Boolean = true, onHeld: () -> Unit) {
+internal fun HoldButton(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onHeld: () -> Unit) {
     var held by remember { mutableStateOf(false) }
     val fire by rememberUpdatedState(onHeld)
     val fill by animateFloatAsState(
@@ -73,7 +73,7 @@ internal fun HoldButton(label: String, enabled: Boolean = true, onHeld: () -> Un
         label = "hold",
     )
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(84.dp)
             .clip(RoundedCornerShape(10.dp))

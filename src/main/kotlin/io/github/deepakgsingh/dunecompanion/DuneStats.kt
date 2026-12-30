@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The numbers the panel's STATS tab shows, computed from a history record ([duneHistoryJson]).
+ * The numbers the stats pages show, here and on the panel, computed from a history record ([duneHistoryJson]).
  *
  * Working from the record rather than from [DuneSession] means one code path serves both the
  * game in progress (its record built on the fly) and every stored game, including ones written
@@ -167,6 +167,13 @@ fun duneAllTimeStats(records: List<JSONObject>): JSONObject {
         }))
 }
 
+/** 4:07, or 2h 05m once it runs to hours. */
+fun duneDuration(ms: Long): String {
+    val seconds = (ms.coerceAtLeast(0L) + 500L) / 1_000L
+    return if (seconds >= 3_600L) "${seconds / 3_600L}h ${"${seconds / 60L % 60L}".padStart(2, '0')}m"
+    else "${seconds / 60L}:${"${seconds % 60L}".padStart(2, '0')}"
+}
+
 internal fun isDuneTeamRecord(record: JSONObject): Boolean =
     record.optJSONArray("players").objects().any { it.optString("team").isNotEmpty() }
 
@@ -186,7 +193,7 @@ private class NameTally {
     var points = 0
 }
 
-private fun JSONArray?.objects(): List<JSONObject> =
+internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
 private fun average(totalMs: Long, count: Int): Long = if (count == 0) 0L else totalMs / count

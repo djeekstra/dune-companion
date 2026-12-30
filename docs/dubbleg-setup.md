@@ -1,15 +1,15 @@
 # DubbleG connection and sharing
 
 The DubbleG admin creates a phone credential at `/admin/stats-devices`. On the **display
-phone**, paste the credential and connect after opening **SHARE STATS ONLINE (OPTIONAL)** under
-START GAME in the browser panel and choosing **ENTER CODE ON DISPLAY PHONE**. To change or disconnect it, open **STATS** on the panel. Credentials are encrypted using Android
+phone**, open **SETTINGS** from the setup page, choose **CONNECT TO DUBBLEG**, paste the credential and connect. The same
+page changes or disconnects it. The browser remote can open that dialog too. Credentials are encrypted using Android
 Keystore, excluded from backups, and never included in the APK, LAN panel or history exports.
 
-Once connected, game setup shows **SHARE THIS GAME'S STATS ONLINE** instead. Check it to upload that game's names, scores
+Once connected, game setup shows **SHARE THIS GAME'S STATS ONLINE**. Check it to upload that game's names, scores
 and turn timings once a winner is recorded. The checkbox starts unchecked for each new game.
-Alternatively, in **STATS**, open a past game, choose **SHARE ON DUBBLEG** and confirm the upload.
-Copy its unlisted link from that game's STATS page. DubbleG may decline
-short games or games without turn records; the panel shows its explanation. Shared games do
+Alternatively, in **STATS**, open a past game, and hold **SHARE GAME**.
+Send or open its unlisted link from the same page. DubbleG may decline
+short games or games without turn records; the page shows its explanation. Shared games do
 not enter official editions, community totals, announcements or the live-game pipeline.
 
 Uploads are saved before sending and retry with backoff while the app runs. Closing the app

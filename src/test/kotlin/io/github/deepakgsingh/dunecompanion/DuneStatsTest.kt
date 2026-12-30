@@ -116,4 +116,18 @@ class DuneStatsTest {
         assertFalse(reopened.delete("game-1000"))
         assertEquals(listOf("game-2000"), store.records().map { it.getString("session_id") })
     }
+
+    @Test fun durationsReadAsClocksUntilTheyRunToHours() {
+        assertEquals("0:00", duneDuration(-5L))
+        assertEquals("4:07", duneDuration(247_000L))
+        assertEquals("1h 00m", duneDuration(3_599_600L))
+        assertEquals("2h 05m", duneDuration(7_500_000L))
+    }
+
+    @Test fun theExportHoldsEveryGameAndIsNamedByDay() {
+        val export = org.json.JSONObject(duneHistoryExport(listOf(org.json.JSONObject().put("session_id", "game-1")), 5L))
+        assertEquals("game-1", export.getJSONArray("games").getJSONObject(0).getString("session_id"))
+        assertEquals(5L, export.getLong("exported_at_ms"))
+        assertTrue(Regex("dune-companion-history-\\d{4}-\\d\\d-\\d\\d\\.json").matches(duneHistoryExportName(1_800_000_000_000L)))
+    }
 }

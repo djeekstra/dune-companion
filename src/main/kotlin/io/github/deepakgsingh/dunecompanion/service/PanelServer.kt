@@ -1,53 +1,42 @@
 package io.github.deepakgsingh.dunecompanion.service
 
-import io.github.deepakgsingh.dunecompanion.ClipSpec
+import io.github.deepakgsingh.dunecompanion.duneHistoryExport
+import io.github.deepakgsingh.dunecompanion.duneHistoryExportName
 import io.github.deepakgsingh.dunecompanion.Config
-import io.github.deepakgsingh.dunecompanion.DUNE_CUE_BOOST
 import io.github.deepakgsingh.dunecompanion.DUNE_REVEAL_END_CUE
 import io.github.deepakgsingh.dunecompanion.DUNE_TURN_END_CUE
 import io.github.deepakgsingh.dunecompanion.DuneActionResult
 import io.github.deepakgsingh.dunecompanion.DubblegConnection
 import io.github.deepakgsingh.dunecompanion.DubblegShareStore
 import io.github.deepakgsingh.dunecompanion.DuneHistoryStore
-import io.github.deepakgsingh.dunecompanion.DunePhase
 import io.github.deepakgsingh.dunecompanion.DunePlayerColor
 import io.github.deepakgsingh.dunecompanion.DuneSession
 import io.github.deepakgsingh.dunecompanion.Steward
 import io.github.deepakgsingh.dunecompanion.advanceDunePhase
 import io.github.deepakgsingh.dunecompanion.advanceDuneSession
-import io.github.deepakgsingh.dunecompanion.duneCheckpointDueClip
-import io.github.deepakgsingh.dunecompanion.duneConflictClips
 import io.github.deepakgsingh.dunecompanion.duneAllTimeStats
 import io.github.deepakgsingh.dunecompanion.duneAutoAdvance
 import io.github.deepakgsingh.dunecompanion.duneGameElapsedMs
 import io.github.deepakgsingh.dunecompanion.duneGameStats
 import io.github.deepakgsingh.dunecompanion.duneGameSummaries
 import io.github.deepakgsingh.dunecompanion.duneHistoryJson
-import io.github.deepakgsingh.dunecompanion.dunePhaseCueFilename
 import io.github.deepakgsingh.dunecompanion.DuneTeam
-import io.github.deepakgsingh.dunecompanion.duneRoundRestoredClips
-import io.github.deepakgsingh.dunecompanion.duneWinnerClip
 import io.github.deepakgsingh.dunecompanion.extraDuneAgent
 import io.github.deepakgsingh.dunecompanion.renameDunePlayers
 import io.github.deepakgsingh.dunecompanion.teamOf
 import io.github.deepakgsingh.dunecompanion.endDuneAgentTurn
-import io.github.deepakgsingh.dunecompanion.endDuneRound
 import io.github.deepakgsingh.dunecompanion.endDuneSession
 import io.github.deepakgsingh.dunecompanion.finishDuneRevealTurn
 import io.github.deepakgsingh.dunecompanion.recordDuneScoreCheckpoint
 import io.github.deepakgsingh.dunecompanion.startDuneSession
-import io.github.deepakgsingh.dunecompanion.toggleDuneHighCouncil
-import io.github.deepakgsingh.dunecompanion.toggleDuneMentat
-import io.github.deepakgsingh.dunecompanion.toggleDuneThirdAgent
-import io.github.deepakgsingh.dunecompanion.undoDuneRound
 import fi.iki.elonen.NanoHTTPD
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 /**
- * The admin panel, served from the display phone to any browser on the same network. The
- * page itself lives in assets/panel.html.
+ * The optional remote: an admin panel served from the display phone to any browser on the same
+ * network, only while it is switched on in settings. The page itself lives in assets/panel.html.
  */
 class PanelServer(
     private val clipsDir: File,
@@ -94,15 +83,15 @@ class PanelServer(
             "/dune/reveal-done" -> applyDuneAction(turnEndCue = DUNE_REVEAL_END_CUE) {
                 finishDuneRevealTurn(it, now)
             }
-            "/dune/swordmaster" -> toggleFor(session, "dune_third_agent_", { p, s -> p !in s.thirdAgentPlayers }) { s, p -> toggleDuneThirdAgent(s, p) }
-            "/dune/mentat" -> toggleFor(session, "dune_mentat_", { p, s -> s.mentatHolder != p }) { s, p -> toggleDuneMentat(s, p) }
-            "/dune/high-council" -> toggleFor(session, "dune_high_council_", { p, s -> p !in s.highCouncilPlayers }) { s, p -> toggleDuneHighCouncil(s, p) }
+            "/dune/swordmaster" -> toggleFor(session, DuneSpace.SWORDMASTER)
+            "/dune/mentat" -> toggleFor(session, DuneSpace.MENTAT)
+            "/dune/high-council" -> toggleFor(session, DuneSpace.HIGH_COUNCIL)
             "/dune/checkpoint" -> recordCheckpoint(session, now)
             "/dune/phase-next" -> applyDuneAction { advanceDunePhase(it, now) }
             "/dune/next" -> applyDuneAction { advanceDuneSession(it, now) }
-            "/dune/end-round" -> applyDuneAction { endDuneRound(it, now) }
+            "/dune/end-round" -> panelResult(endRound(now))
             "/dune/pause" -> panelResult(toggleTurnTimer(now))
-            "/dune/undo" -> applyDuneAction(playCue = false, cues = { duneRoundRestoredClips(it) }) { undoDuneRound(it) }
+            "/dune/undo" -> panelResult(undoLastRound())
             "/dune/undo-turn" -> panelResult(undoLastTurn())
             "/dune/end-game" -> withDuneLock {
                 // The service archives a won game as it saves, but a reset landing between two
@@ -116,14 +105,14 @@ class PanelServer(
                     ?: return error("unknown winner color")
                 applyDuneAction { endDuneSession(it, winner, now, Config.DUNE_WINNER_TTL_MS) }
             }
-            "/dune/replay" -> replayDuneCue()
+            "/dune/replay" -> if (replayCue()) ok() else error("no cue available")
             "/audio/reset" -> { Steward.requestAudioReset(); ok() }
             "/audio/test" -> {
                 // Bare names only — never let a query param walk out of the clips dir.
                 val clip = session.parms["clip"]
                     ?.takeIf { it.isNotBlank() && !it.contains('/') && !it.contains("..") }
                     ?: "steward_speaker_test"
-                Steward.emitAudioClips(listOf(ClipSpec(clip, boostMillibels = 600)))
+                testSpeaker(clip)
                 ok()
             }
             "/stats/connection" -> {
@@ -190,22 +179,9 @@ class PanelServer(
     private fun panelResult(result: DuneActionResult?): Response =
         if (result is DuneActionResult.Error) error(result.message) else json(duneJson(Steward.dune.value))
 
-    // Swordmaster, Mentat and High Council all cue only on acquisition — releasing is a
-    // correction, not a game event.
-    private fun toggleFor(
-        session: IHTTPSession,
-        cuePrefix: String,
-        acquiring: (DunePlayerColor, DuneSession) -> Boolean,
-        action: (DuneSession, DunePlayerColor) -> DuneActionResult,
-    ): Response {
+    private fun toggleFor(session: IHTTPSession, space: DuneSpace): Response {
         val player = DunePlayerColor.fromWireName(session.parms["color"]) ?: return error("unknown player color")
-        return applyDuneAction(
-            playCue = false,
-            cues = { previous ->
-                if (acquiring(player, previous)) listOf(ClipSpec("$cuePrefix${player.wireName}.wav", DUNE_CUE_BOOST))
-                else emptyList()
-            },
-        ) { action(it, player) }
+        return panelResult(toggleSpace(space, player))
     }
 
     private fun recordCheckpoint(session: IHTTPSession, nowMs: Long): Response {
@@ -222,33 +198,16 @@ class PanelServer(
     private fun applyDuneAction(
         playCue: Boolean = true,
         turnEndCue: String? = null,
-        cues: (DuneSession) -> List<ClipSpec> = { emptyList() },
         action: (DuneSession) -> DuneActionResult,
     ): Response = withDuneLock {
         val previous = Steward.dune.value
         when (val result = action(previous)) {
             is DuneActionResult.Error -> error(result.message)
             is DuneActionResult.Success -> {
-                applyDuneResult(result, playCue, previous, turnEndCue, cues(previous))
+                applyDuneResult(result, playCue, previous, turnEndCue)
                 json(duneJson(result.session))
             }
         }
-    }
-
-    private fun replayDuneCue(): Response {
-        val dune = Steward.dune.value
-        if (!dune.active) return error("no active game")
-        val clips = when {
-            dune.hasWinner -> listOfNotNull(duneWinnerClip(dune))
-            dune.phase == DunePhase.TURNS -> duneConflictClips(dune)
-            else -> listOfNotNull(
-                dunePhaseCueFilename(dune.phase)?.let { ClipSpec(it, DUNE_CUE_BOOST) },
-                duneCheckpointDueClip(dune),
-            )
-        }
-        if (clips.isEmpty()) return error("no cue available")
-        Steward.emitAudioClips(clips)
-        return ok()
     }
 
     private fun gestureJson(): JSONObject {
@@ -335,18 +294,10 @@ class PanelServer(
                 .put("remainingMs", (auto.dueAtMs - System.currentTimeMillis()).coerceAtLeast(0L))
         } ?: JSONObject.NULL)
 
-    // The whole history as a file download: the phone keeps the only copy, and uninstalling
-    // the app deletes it.
-    private fun exportHistory(nowMs: Long): Response {
-        val body = JSONObject()
-            .put("exported_at_ms", nowMs)
-            .put("games", JSONArray(historyStore.records()))
-            .toString(2)
-        val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(nowMs))
-        return newFixedLengthResponse(Response.Status.OK, "application/json", body).apply {
-            addHeader("Content-Disposition", "attachment; filename=\"dune-companion-history-$day.json\"")
+    private fun exportHistory(nowMs: Long): Response =
+        newFixedLengthResponse(Response.Status.OK, "application/json", duneHistoryExport(historyStore.records(), nowMs)).apply {
+            addHeader("Content-Disposition", "attachment; filename=\"${duneHistoryExportName(nowMs)}\"")
         }
-    }
 
     private fun json(body: JSONObject): Response =
         newFixedLengthResponse(Response.Status.OK, "application/json", body.toString())

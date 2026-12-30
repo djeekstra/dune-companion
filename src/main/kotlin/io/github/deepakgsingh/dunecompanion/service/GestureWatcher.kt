@@ -27,8 +27,8 @@ import io.github.deepakgsingh.dunecompanion.ownsMotion
 import io.github.deepakgsingh.dunecompanion.ShakeVerdict
 import io.github.deepakgsingh.dunecompanion.resolvePendingShake
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -103,8 +103,7 @@ suspend fun runGestureWatcher(context: Context) = coroutineScope {
 
     var registered = false
     try {
-        Steward.dune
-            .map { it.acceptsGestures() }
+        combine(Steward.dune, Steward.inHand) { dune, inHand -> dune.acceptsGestures() && !inHand }
             .distinctUntilChanged()
             .collect { accepting ->
                 if (accepting && !registered) {

@@ -2,9 +2,6 @@ package io.github.deepakgsingh.dunecompanion.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,17 +31,14 @@ fun DubblegSettings(onDismiss: () -> Unit) {
     var token by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Palette.Fire, surface = Palette.Char, surfaceContainerHigh = Palette.Char,
-        onSurface = Color(0xFFFFE0CA), onSurfaceVariant = Color(0xFFD2A88A), outline = Palette.Ash,
-    )) {
+    CompanionTheme {
         AlertDialog(
             onDismissRequest = { if (!busy) onDismiss() },
             title = { Text("DubbleG stats") },
             text = {
                 Column {
                     Text(existing?.let { "Connected as ${it.name}." } ?: "Optional: lets you share finished games as a web link. Enter the code the DubbleG admin gave you.")
-                    if (existing != null) Text("Tick Share this game's stats online in game setup, or share a past game from the panel’s STATS tab.")
+                    if (existing != null) Text("Tick Share this game's stats online in game setup, or share a past game from STATS.")
                     OutlinedTextField(value = token, onValueChange = { token = it }, enabled = !busy,
                         label = { Text("Code") }, singleLine = true,
                         visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -61,7 +55,7 @@ fun DubblegSettings(onDismiss: () -> Unit) {
                             withContext(Dispatchers.IO) { connection.save(verified) }
                             token = ""
                             existing = verified
-                            note = "Connected. Choose sharing for each game in the panel."
+                            note = "Connected. Choose sharing for each game in setup."
                         } catch (cancelled: CancellationException) { throw cancelled }
                         catch (failure: Exception) { note = failure.message ?: "Could not connect. Check internet access and try again." }
                         finally { busy = false }

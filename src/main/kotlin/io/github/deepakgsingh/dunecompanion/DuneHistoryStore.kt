@@ -1,5 +1,8 @@
 package io.github.deepakgsingh.dunecompanion
 
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -9,7 +12,7 @@ import java.io.File
  * Durable, app-private history of finished games. One session id is stored once.
  *
  * The app has no backup and no server, so this file is the only copy: uninstalling the app
- * deletes it. The panel's export is the way to keep it.
+ * deletes it. The export on the stats page is the way to keep it.
  */
 class DuneHistoryStore(private val file: File) {
 
@@ -77,6 +80,13 @@ class DuneHistoryStore(private val file: File) {
         private val LOCK = Any()
     }
 }
+
+/** The whole history as one file: the phone keeps the only copy, and uninstalling deletes it. */
+fun duneHistoryExport(records: List<JSONObject>, nowMs: Long): String =
+    JSONObject().put("exported_at_ms", nowMs).put("games", JSONArray(records)).toString(2)
+
+fun duneHistoryExportName(nowMs: Long): String =
+    "dune-companion-history-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))}.json"
 
 fun duneHistorySessionId(session: DuneSession): String = "game-${session.liveSessionStartedAtMs}"
 
